@@ -51,9 +51,11 @@ PR 설명에 위 세 가지와 답을 적는다.
 |---|---|---|---|---|
 | `scene` | `SceneQueueControl.tsx` `mainSlots` (~3725) | 다중 선택(`multi-select`) · 내보내기(`export`, 위로 밀기=빠른 내보내기) · 대량 작업(`batch-process`) · 프롬프트 추출(`import-image`) | 더보기(`more`, 끝) | V1 씬 툴바 해석 결과(`resolveToolbarView` scene `inline`+`menu`)에서 `homed` 집합을 뺀 것 (`moreIds`) |
 | `scene-select` | 같은 파일 `selectSlots` (~3770) | 전체 · 내보내기(위로 밀기) · 선택 작업 · 예약 추가 | 완료(`select-end`, 끝) | 없음 |
-| `grid` | `ResultViewer.tsx` `gallerySlots` (~3270) | 선택 · 삭제 · 즐겨찾기 선택(`fav-select`, 이미지 탭) 또는 다운로드(`download`, 그 외 탭) · 북마크 이동 | 더보기(끝) | `galleryTier` — 예약 추가·예약 제거·씬 편집·다운로드·캡처·복사·붙여넣기·샘플 뽑기(조건부)·월드컵·보기 순서 |
-| `grid-select` | 같은 파일 `gallerySelectSlots` | 전체 · 즐겨찾기(토글) · 삭제 | 더보기, 완료(`done`) (끝 두 칸, 이 순서) | `gallerySelectTier` — 다운로드·캡처·복사·복제·다른 씬·샘플 뽑기(조건부)·즐겨찾기 선택(이미지 탭만) |
-| `detail` | `ResultViewer.tsx` `detailSlots` (~1724) | 다운로드 · 삭제 · 설정 적용 · 즐겨찾기(플러그인) · 인페인트(플러그인) | 더보기(끝) | `detailTier` — 북마크·복사·클립보드·업스케일·그 밖의 플러그인 버튼 |
+| `grid` | `ResultViewer.tsx` `gallerySlots` (~3270) | 선택 · 삭제 · 즐겨찾기 선택(`fav-select`) · 북마크 이동 | 더보기(끝) | `galleryTier` — 예약 추가·예약 제거·씬 편집·다운로드·캡처·복사·붙여넣기·샘플 뽑기(조건부)·월드컵·보기 순서 |
+| `grid-select` | 같은 파일 `gallerySelectSlots` | 전체 · 즐겨찾기(토글) · 삭제 | 더보기, 완료(`done`) (끝 두 칸, 이 순서) | `gallerySelectTier` — 다운로드·캡처·복사·복제·다른 씬·샘플 뽑기(조건부)·즐겨찾기 선택 |
+| `detail` | `ResultViewer.tsx` `detailSlots` (~1724) | 다운로드 · 삭제 · 설정 적용 · 즐겨찾기(플러그인) · 인페인트(플러그인) | 더보기(끝) | `detailTier` — 북마크·복사·클립보드·업스케일·그 밖의 플러그인 버튼(이미지 변형 `variant`, 인페인트 씬의 원본 씬 복사 `copy-to-original` 등) |
+
+참고(검토에서 확인): 그리드 코드의 `isMainImage ? 즐겨찾기 선택 : 다운로드` 분기는 함수 prop 유무를 보는데 유일한 호출처(`SceneQueueControl.tsx` ~2607)가 항상 넘기므로 실제로는 늘 「즐겨찾기 선택」이다. 문맥에 따라 있다 없다 하는 버튼은 `sample`(일반 씬에서만 `onSampleExtract` 전달)과 상세의 `copy-to-original`(인페인트 씬만)이다.
 
 하단 줄 칸 수 N(고정 칸 제외): scene 4, scene-select 4, grid 4, grid-select 3, detail 5.
 
@@ -105,10 +107,10 @@ export interface V2BarLayout {
 ```
 
 - 버튼 id는 §3의 `key`/`id`를 그대로 쓴다(이미 코드에 있는 문자열). 씬 더보기의 V1 툴바 버튼은 그 레지스트리 id.
-- 상세 보기 "그 밖의 플러그인 버튼"은 지금 `plugin-${i}`(순서 번호)라 저장에 못 쓴다 → `plugin:${pluginLabel(b)}`로 바꾼다 *[내 판단]*.
+- 상세 보기 "그 밖의 플러그인 버튼"은 지금 더보기 칸 id가 `plugin-${i}`(순서 번호)라 저장에 못 쓴다. 플러그인 버튼에는 이미 안정 id(`ResultDetailViewButton.id` — `favorite`·`inpaint`·`copy-to-original`·`variant`, `SceneQueueControl.tsx` ~2200–2361)가 있으므로 `plugin:${b.id}`를 쓴다. id가 없는 버튼만 라벨로 대신한다 *[내 판단]*. (라벨은 즐겨찾기 지정/해제, 탭에 따른 인페인트 문구처럼 바뀌므로 쓰지 않는다.)
 - `appState`에 미러(`uiMobileV2Bars`)를 두고, 앱 시작 시 config에서 읽는다(`App.tsx`의 `uiMobileV2Parts` 읽기 옆).
 - 저장은 `applyToolbarMove`(`ToolbarDnd.tsx:123`)와 같은 패턴: appState 즉시 반영 → `getConfig` → `setConfig({...config, uiMobileV2Bars})`.
-- 환경설정 내보내기/동기화(configSync)에는 다른 `ui*` 키처럼 포함 *[내 판단]* (기기별 값이 아니므로).
+- 환경설정 내보내기/동기화(`src/renderer/models/configSync.ts`)에서는 **제외 목록**에 넣는다 — 가장 가까운 `uiToolbar`·`uiMobileV2Parts`·`uiLayoutTemplate`·`uiLayoutSlots`가 모두 제외(~116–122)이므로 같게 *[내 판단]*. `configSync.test.ts`가 모든 Config 필드가 둘 중 한 목록에 있는지 컴파일 시점에 검사하므로 빠뜨리면 테스트가 깨진다.
 - Android 쪽 Config 타입이 따로 있으면 같이 추가(옵셔널이라 없어도 안전).
 
 ### 6.2 해석(순수 함수) — `src/renderer/models/v2BarLayout.ts` (신규)
@@ -121,11 +123,11 @@ resolveV2Bar(available: string[] /* 지금 문맥에서 보이는 버튼, 기본
 ```
 
 - `saved` 없음 → `available` 그대로, 앞 `mainCount`개가 main. (= 현행과 동일해야 함, 테스트로 고정)
-- `saved.order`에 있는 id는 그 순서. `available`에 없는 id(지금 문맥에 없는 버튼: 탭에 따라 바뀌는 `fav-select`/`download`, 조건부 `sample`, 플러그인 없음 등)는 건너뛰되 저장값에서는 지우지 않는다 → 문맥이 돌아오면 원래 자리.
+- `saved.order`에 있는 id는 그 순서. `available`에 없는 id(지금 문맥에 없는 버튼: 조건부 `sample`, 인페인트 씬 전용 `copy-to-original`, 플러그인 없음, V1에서 숨긴 툴바 버튼 등)는 건너뛰되 저장값에서는 지우지 않는다 → 문맥이 돌아오면 원래 자리.
 - `available`인데 `saved.order`·`hidden` 어디에도 없는 id(새 버튼, V1에서 다시 보이게 된 버튼 등)는 **기본 순서상 바로 앞 이웃 뒤**에 끼운다(앞 이웃이 없으면 맨 앞). `resolvePresetOrder`(presetLayout.ts)와 같은 방침.
 - `hidden`의 id는 main/more에서 빠지고 `hidden`으로.
 - main이 `mainCount`보다 적으면(숨김이 많을 때) 남는 하단 칸은 **보이지 않는 빈칸**으로 채워 칸 폭·위치를 유지 *[내 판단]* (더보기 줄의 기존 빈칸 처리와 같음).
-- 같은 id가 `available`에 두 번 오면 첫 번째만 쓴다. (그리드 이미지 외 탭에서 하단 줄 `download`와 더보기 `download`가 겹치는 현행 중복 — 기본 상태에서는 현행 화면을 바꾸지 않도록 **기본 배치는 중복 그대로 그리고**, 편집이 저장된 줄에서만 중복 제거 *[내 판단]*.)
+- 같은 id가 `available`에 두 번 오면 첫 번째만 쓴다(방어용 — 현재 코드에는 실제 중복 경우가 없다).
 
 편집 연산(역시 순수 함수, 같은 파일):
 - `moveV2BarItem(layout, id, to: { zone: 'bar' | 'hidden'; index })` — bar 구간(main+more 합친 순서)의 index에 끼운다. index가 mainCount 경계를 넘나드는 것으로 §4-3의 밀림/올라옴이 자동으로 된다.
@@ -170,10 +172,12 @@ type V2BarItem =
 
 ### 6.6 사용 설명서 연동
 
-`GuideSpotlight.tsx`/`guideInteractive.ts`는 V2 칸을 `[data-v2-slot=…]`, `[data-guide-target=…]`, 씬 더보기는 `[data-guide-more-tools~=id]`로 찾는다. 대상이 되는 V2 칸: 상세 `result-download-button`(다운로드)·`result-inpaint`(인페인트)·`result-more`(더보기), 씬 더보기 안 툴바 버튼들, 씬 선택 줄 `select-end`.
+`GuideSpotlight.tsx`/`guideInteractive.ts`는 V2 칸을 `[data-v2-slot=…]`, `[data-guide-target=…]`, 씬 더보기는 `[data-guide-more-tools~=id]`로 찾는다. 대상이 되는 V2 칸: 상세 `result-download-button`(다운로드)·`result-inpaint`(인페인트)·`result-variant`(이미지 변형, 상세 더보기 안 플러그인)·`result-more`(더보기), 씬 더보기 안 툴바 버튼들, 씬 선택 줄 `select-end`.
+
+**가장 중요한 수정 — 상세 보기 열림 판정**: `GuideSpotlight.tsx`는 지금 "`[data-guide-target="result-download-button"]`이 보이는가"로 상세 보기가 열렸는지, 어느 씬인지를 판정한다(~694–697, 717, 763–778). V2에서는 이 표식이 상세 줄 다운로드 칸에 있으므로, 사용자가 다운로드를 더보기로 내리거나 숨기면 (1) 따라하기의 결과 보기 단계가 다음으로 넘어가지 않고 (2) 다운로드·인페인트·이미지 변형 위치 보기가 상세 보기가 열려 있는데도 "썸네일을 눌러…" 안내로 빠진다. → 상세 보기 열림 판정을 다운로드 버튼 대신 `appState.resultViewerOpen`(`ResultViewer.tsx` ~1303에서 설정)과 상세 줄 래퍼의 `data-guide-scene`(이미 `[data-v2-detail-bar]`에 있음)으로 바꾼다 *[내 판단]*. PC와 공유하는 경로라 PC 동작이 바뀌지 않는지 확인한다. (대안 "다운로드를 고정 칸으로"는 §4-5 사용자 결정을 바꾸므로 택하지 않음.)
 
 요구사항:
-- 대상 버튼이 사용자 편집으로 **더보기 안**에 있으면, 지금 씬 더보기가 하듯 더보기 칸을 짚고 "더보기 안에 있습니다" 안내(V1 `overflow` 안내와 같은 문구 결).
+- 대상 버튼이 사용자 편집으로 **더보기 안**에 있으면, 지금 씬 더보기가 하듯 더보기 칸을 짚고 "더보기 안에 있습니다" 안내(V1 `overflow` 안내와 같은 문구 결). 지금 따라하기는 이미지 변형에만 "더보기 열기" 폴백이 있으므로(~771–774) 다운로드·인페인트 등 옮겨질 수 있는 모든 상세 대상에 같은 폴백을 일반화한다.
 - **숨겨져** 있으면 V1 `hidden`과 같은 결의 안내 + "더보기 → 편집에서 다시 꺼낼 수 있습니다".
 - 각 줄 래퍼에 지금 씬 줄의 `data-guide-more-tools`처럼 "지금 더보기에 있는 id 목록"을 달아, 설명서가 DOM만 보고도 위치를 알 수 있게 한다 *[내 판단]*. 숨김 판정은 `resolveV2Bar`를 직접 부른다.
 - 기본 배치에서는 설명서 동작이 지금과 완전히 같아야 한다.
@@ -183,7 +187,7 @@ type V2BarItem =
 - 단위 테스트(§6.2, §6.5 판정 함수).
 - 기존 전체 테스트(`npx jest`) — 특히 소스 문자열을 검사하는 테스트(`specGuard`, `resultDetailImageLoad`, `imageDragOut` 등)가 `ResultViewer.tsx`·`SceneQueueControl.tsx`를 읽으므로 깨지지 않게. 기존 표식 문자열을 유지한다.
 - `tsc --noEmit`(수정 파일 기준).
-- 안드로이드 디버그 APK로 실기기: 평소 탭·위로 밀기 불변, 편집 진입/끌기/밀림/숨김/복원/초기화/완료·뒤로 가기, 앱 재시작 후 유지, 탭 전환(그리드 `fav-select`↔`download`) 시 자리 유지, 설명서 위치 보기.
+- 안드로이드 디버그 APK로 실기기: 평소 탭·위로 밀기 불변, 편집 진입/끌기/밀림/숨김/복원/초기화/완료·뒤로 가기, 앱 재시작 후 유지, 문맥 버튼(일반 씬↔다른 씬의 `sample`, 인페인트 씬의 `copy-to-original`)이 오갈 때 자리 유지, 설명서 위치 보기·따라하기(특히 상세 다운로드를 옮기거나 숨긴 상태에서).
 
 ## 7. 빌더에게 맡기는 것
 
