@@ -116,3 +116,72 @@ export const V2_DETAIL_GUIDE_ITEMS: Readonly<
 export function v2HiddenGuideText(label: string): string {
   return `「${label}」 버튼이 하단 줄 편집에서 숨겨져 있습니다. 더보기 → 편집에서 다시 꺼낼 수 있습니다.`;
 }
+
+// ── 놓을 자리 판정(편집 상태 끌기, 2026-12-30) ──
+// 칸 위에 놓으면 그 칸 자리를 차지한다(뒤가 밀림). 고정 칸은 cells 에 없으므로 그 위는 바로 앞 칸으로 잡힌다.
+// 빈칸 위는 그 구간의 끝. 줄 묶음(group) 밖으로 일정 거리 넘게 끌고 나가면 숨김, 그 안쪽(머리줄 등)은 제자리.
+
+export interface V2Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+export interface V2DropCell {
+  rect: V2Rect;
+  blank?: boolean;
+}
+export interface V2DropZones {
+  /** 하단 줄 움직이는 칸·빈칸(그린 순서). 고정 칸은 넣지 않는다 */
+  main: { box: V2Rect; cells: V2DropCell[] };
+  /** 더보기 칸·빈칸(줄 순서대로 이어서). 더보기 없는 줄은 null */
+  more: { box: V2Rect; cells: V2DropCell[] } | null;
+  /** 숨긴 줄 */
+  hidden: { box: V2Rect } | null;
+  /** 머리줄·더보기·하단 줄·숨긴 줄을 다 덮는 사각형 */
+  group: V2Rect;
+}
+
+export const V2_HIDE_DISTANCE_PX = 24;
+
+const inside = (x: number, y: number, r: V2Rect) =>
+  x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+const cx = (r: V2Rect) => (r.left + r.right) / 2;
+const cy = (r: V2Rect) => (r.top + r.bottom) / 2;
+const visibleCount = (cells: V2DropCell[]) => cells.filter((c) => !c.blank).length;
+
+/** 가장 가까운 칸의 구간 안 자리(빈칸 아닌 칸의 순번, 빈칸·칸 없음 = 구간 끝) */
+function zoneSlot(cells: V2DropCell[], dist: (r: V2Rect) => number): number {
+  let best = -1;
+  let bestD = Infinity;
+  cells.forEach((c, i) => {
+    const d = dist(c.rect);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  });
+  if (best < 0 || cells[best].blank) return visibleCount(cells);
+  return cells.slice(0, best).filter((c) => !c.blank).length;
+}
+
+export function pickV2Drop(
+  x: number,
+  y: number,
+  zones: V2DropZones,
+  hideDistancePx: number = V2_HIDE_DISTANCE_PX,
+): V2BarDrop | null {
+  if (zones.hidden && inside(x, y, zones.hidden.box)) return { zone: 'hidden' };
+  const mainVisible = visibleCount(zones.main.cells);
+  if (zones.more && inside(x, y, zones.more.box)) {
+    const j = zoneSlot(zones.more.cells, (r) => Math.hypot(cx(r) - x, cy(r) - y));
+    return { zone: 'bar', index: mainVisible + j };
+  }
+  if (inside(x, y, zones.main.box)) {
+    return { zone: 'bar', index: zoneSlot(zones.main.cells, (r) => Math.abs(cx(r) - x)) };
+  }
+  const g = zones.group;
+  const dx = Math.max(g.left - x, 0, x - g.right);
+  const dy = Math.max(g.top - y, 0, y - g.bottom);
+  return Math.hypot(dx, dy) > hideDistancePx ? { zone: 'hidden' } : null;
+}

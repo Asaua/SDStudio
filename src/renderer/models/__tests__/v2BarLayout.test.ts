@@ -1,8 +1,8 @@
 /** @jest-environment jsdom */
 // 모바일 V2 하단 줄 버튼 배치(2026-12-30) — 해석·편집 연산·래퍼 표식·놓을 자리 판정(순수 함수).
 import {
-  moveV2BarItem, readV2Placement, resetV2Bar, resolveV2Bar, v2BarMarkers,
-  v2HiddenGuideText, V2_DETAIL_GUIDE_ITEMS,
+  moveV2BarItem, pickV2Drop, readV2Placement, resetV2Bar, resolveV2Bar, v2BarMarkers,
+  v2HiddenGuideText, V2_DETAIL_GUIDE_ITEMS, type V2DropZones,
 } from '../v2BarLayout';
 
 const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -83,5 +83,38 @@ describe('resetV2Bar · 래퍼 표식 · 설명서 보조', () => {
   it('상세 보기 설명서 대상 → 상세 줄 버튼 id, 숨김 안내 문구', () => {
     expect(V2_DETAIL_GUIDE_ITEMS).toEqual({ 'result-download-button': 'download', 'result-inpaint': 'inpaint', 'result-variant': 'plugin:variant' });
     expect(v2HiddenGuideText('다운로드')).toBe('「다운로드」 버튼이 하단 줄 편집에서 숨겨져 있습니다. 더보기 → 편집에서 다시 꺼낼 수 있습니다.');
+  });
+});
+
+// 칸 폭 60, 간격 2. 하단 줄 y 600–646(움직이는 칸 0–3열, 4열은 고정 「더보기」라 cells 에 없음),
+// 더보기 한 줄 y 550–596(0–2열 버튼, 3–4열 빈칸), 머리줄 y 500–550, 숨긴 줄 y 650–700.
+const c = (col: number, top: number, blank = false) => ({ rect: { left: col * 62, right: col * 62 + 60, top, bottom: top + 46 }, blank });
+const zones = (over: Partial<V2DropZones> = {}): V2DropZones => ({
+  main: { box: { left: 0, top: 600, right: 310, bottom: 646 }, cells: [0, 1, 2, 3].map((i) => c(i, 600)) },
+  more: { box: { left: 0, top: 550, right: 310, bottom: 596 }, cells: [c(0, 550), c(1, 550), c(2, 550), c(3, 550, true), c(4, 550, true)] },
+  hidden: { box: { left: 0, top: 650, right: 310, bottom: 700 } },
+  group: { left: 0, top: 500, right: 310, bottom: 700 },
+  ...over,
+});
+
+describe('pickV2Drop (2026-12-30)', () => {
+  it('하단 줄 칸 위 → 그 칸 자리', () => expect(pickV2Drop(155, 623, zones())).toEqual({ zone: 'bar', index: 2 }));
+  it('고정 칸(더보기) 위 → 그 바로 앞 칸 자리', () => expect(pickV2Drop(278, 623, zones())).toEqual({ zone: 'bar', index: 3 }));
+  it('더보기 칸 위 → 하단 줄 수 + 더보기 안 순번', () => expect(pickV2Drop(93, 573, zones())).toEqual({ zone: 'bar', index: 5 }));
+  it('더보기 빈칸 위 → 맨 끝', () => expect(pickV2Drop(279, 573, zones())).toEqual({ zone: 'bar', index: 7 }));
+  it('숨긴 줄 위 → 숨김', () => expect(pickV2Drop(100, 675, zones())).toEqual({ zone: 'hidden' }));
+  it('머리줄 위·묶음 바로 바깥 → 제자리, 24px 넘게 떨어지면 숨김', () => {
+    expect(pickV2Drop(100, 520, zones())).toBeNull();
+    expect(pickV2Drop(100, 490, zones())).toBeNull();
+    expect(pickV2Drop(100, 470, zones())).toEqual({ zone: 'hidden' });
+  });
+  it('하단 줄 빈칸 위 → 하단 줄 버튼 뒤', () => {
+    const z = zones({ main: { box: { left: 0, top: 600, right: 310, bottom: 646 }, cells: [c(0, 600), c(1, 600), c(2, 600, true), c(3, 600, true)] }, more: null });
+    expect(pickV2Drop(200, 623, z)).toEqual({ zone: 'bar', index: 2 });
+  });
+  it('더보기가 없는 줄(선택 중 줄)도 판정한다', () => {
+    const z = zones({ more: null, group: { left: 0, top: 550, right: 310, bottom: 700 } });
+    expect(pickV2Drop(31, 623, z)).toEqual({ zone: 'bar', index: 0 });
+    expect(pickV2Drop(100, 500, z)).toEqual({ zone: 'hidden' });
   });
 });
