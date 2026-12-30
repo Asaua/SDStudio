@@ -98,3 +98,97 @@ describe('V2BarEditor 편집 상태 (2026-12-30)', () => {
     expect(container.querySelector('[data-v2-edit-head]')).not.toBeNull();
   });
 });
+
+const { hapticTick } = jest.requireMock('../../componenets/haptics');
+const rect = (left: number, top: number, w: number, h: number) =>
+  ({ left, top, right: left + w, bottom: top + h, width: w, height: h, x: left, y: top, toJSON() {} }) as DOMRect;
+// Task 3 의 기하: 칸 60×46, 간격 2. 더보기 y 550, 하단 줄 y 600, 숨긴 줄 y 650, 윗부분(머리줄 포함) y 500.
+function layoutRects(c: Element) {
+  const put = (el: Element | null, r: DOMRect) => { if (el) (el as HTMLElement).getBoundingClientRect = () => r; };
+  const groups = c.querySelectorAll('[data-v2-edit-group]');
+  put(groups[0], rect(0, 500, 310, 96)); // 머리줄+더보기
+  put(c.querySelector('[data-v2-edit-zone="more"]'), rect(0, 550, 310, 46));
+  put(c.querySelector('[data-v2-edit-zone="main"]'), rect(0, 600, 310, 46));
+  put(c.querySelector('[data-v2-edit-zone="hidden"]'), rect(0, 650, 310, 50));
+  for (const zone of ['more', 'main', 'hidden']) {
+    const top = { more: 550, main: 600, hidden: 660 }[zone]!;
+    const z = `[data-v2-edit-zone="${zone}"]`;
+    c.querySelectorAll(`${z} [data-v2-edit-cell], ${z} [data-v2-edit-blank]`) // 문서 순서
+      .forEach((el, i) => put(el, rect(i * 62, top, 60, 46)));
+  }
+}
+const ptr = (el: Element, type: string, x: number, y: number) =>
+  act(() => { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })); });
+const drag = async (c: Element, id: string, to: [number, number], end = 'pointerup') => {
+  layoutRects(c);
+  const el = c.querySelector(`[data-v2-edit-cell="${id}"]`)!;
+  ptr(el, 'pointerdown', 10, 10);
+  ptr(el, 'pointermove', ...to);
+  await act(async () => { ptr(el, end, ...to); });
+};
+
+describe('V2BarEditor 끌기 (2026-12-30)', () => {
+  beforeEach(() => jest.clearAllMocks());
+  it('하단 줄 칸을 더보기 첫 칸에 놓으면 더보기 맨 앞이 올라온다 — 바로 저장', async () => {
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    await drag(container, 'b', [31, 573]);
+    expect(backend.setConfig).toHaveBeenLastCalledWith({ uiMobileV2Bars: { grid: { order: ['a', 'c', 'd', 'e', 'b', 'f'] } } });
+    expect([cellIds(container, 'main'), cellIds(container, 'more')]).toEqual([['a', 'c', 'd', 'e'], ['b', 'f']]);
+    expect(hapticTick).toHaveBeenCalledTimes(1);
+  });
+  it('멀리 끌면 붉은 표시와 「놓으면 숨김」, 놓으면 숨긴 줄로', async () => {
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    layoutRects(container);
+    const el = container.querySelector('[data-v2-edit-cell="c"]')!;
+    ptr(el, 'pointerdown', 10, 10);
+    ptr(el, 'pointermove', 100, 300);
+    expect(document.querySelector('[data-v2-hide-pill]')!.textContent).toBe('놓으면 숨김');
+    expect((container.querySelector('[data-v2-edit-back]') as HTMLElement).style.background).toContain('239');
+    await act(async () => { ptr(el, 'pointerup', 100, 300); });
+    expect(cellIds(container, 'hidden')).toEqual(['c']);
+    expect(document.querySelector('[data-v2-drag-ghost]')).toBeNull();
+  });
+  it('숨긴 버튼을 끌어 올리면 다시 나온다', async () => {
+    runInAction(() => { appState.uiMobileV2Bars = { grid: { order: ['a', 'b', 'd', 'e', 'f'], hidden: ['c'] } }; });
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    await drag(container, 'c', [31, 623]);
+    expect(cellIds(container, 'main')).toEqual(['c', 'a', 'b', 'd']);
+    expect(cellIds(container, 'hidden')).toEqual([]);
+  });
+  it('끌다가 취소하면 아무것도 바뀌지 않는다', async () => {
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    await drag(container, 'b', [100, 300], 'pointercancel');
+    expect(backend.setConfig).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-v2-drag-ghost], [data-v2-hide-pill]')).toBeNull();
+    expect(cellIds(container, 'main')).toEqual(['a', 'b', 'c', 'd']);
+  });
+  it('끄는 중 뒤로 가기는 편집을 끝내고 저장하지 않는다', () => {
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    layoutRects(container);
+    const el = container.querySelector('[data-v2-edit-cell="b"]')!;
+    ptr(el, 'pointerdown', 10, 10);
+    ptr(el, 'pointermove', 31, 573);
+    act(() => backStackService.push.mock.calls.at(-1)[0]());
+    expect(container.querySelector('[data-v2-edit-head]')).toBeNull();
+    expect(document.querySelector('[data-v2-drag-ghost]')).toBeNull();
+    expect(backend.setConfig).not.toHaveBeenCalled();
+  });
+  it('비활성 칸도 집힌다(선택 모드 밖에서 선택 중 줄 편집)', async () => {
+    const { container } = render(<V2Bar bars={[gridDef(), selectDef()]} active={0} />);
+    enterEdit(container);
+    fireEvent.click(container.querySelector('[data-v2-edit-switch="1"]')!);
+    await drag(container, 'fav-toggle', [31, 623]);
+    expect(cellIds(container, 'main')).toEqual(['fav-toggle', 'all', 'delete']);
+  });
+  it('고정 칸은 집히지 않는다', () => {
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    ptr(container.querySelector('[data-v2-edit-zone="main"] [data-v2-slot="more"]')!, 'pointerdown', 280, 620);
+    expect(document.querySelector('[data-v2-drag-ghost]')).toBeNull();
+  });
+});

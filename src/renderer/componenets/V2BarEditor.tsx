@@ -1,9 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { observer } from 'mobx-react-lite';
 import { appState } from '../models/AppService';
 import { backStackService } from '../models/BackStackService';
 import { tierRows } from '../models/mobileV2';
-import { resetV2Bar } from '../models/v2BarLayout';
+import {
+  moveV2BarItem,
+  pickV2Drop,
+  resetV2Bar,
+  type V2BarDrop,
+  type V2DropZones,
+  type V2Rect,
+} from '../models/v2BarLayout';
 import { persistV2Bars } from '../models/v2BarStore';
 import {
   resolveV2BarDef,
@@ -15,6 +23,7 @@ import {
   type V2BarDef,
   type V2BarItem,
 } from './MobileV2Bars';
+import { hapticTick } from './haptics';
 
 // 모바일 V2 하단 줄 편집 상태(2026-12-30 사용자 결정) — 더보기 안 「편집」으로 들어온다.
 //  · 위→아래: 머리줄(초기화 · 평소 줄|선택 중 줄 · 완료) / 더보기 / 하단 줄 / 숨긴 줄. 버튼들이 흔들린다.
@@ -81,202 +90,325 @@ export const V2EditCellBody: React.FC<{ item: V2BarItem }> = ({ item }) =>
     </div>
   );
 
-export interface V2EditorCellHooks {
-  /** 지금 끌고 있는 칸 id */
-  draggingId?: string | null;
-  /** 편집 칸 pointerdown(끌기 시작) */
-  onCellPointerDown?: (
-    id: string,
-    e: React.PointerEvent<HTMLDivElement>,
-  ) => void;
-  /** 바탕 배경(멀리 끌어 숨김 표시) */
-  backTint?: string;
+const toRect = (el: Element): V2Rect => {
+  const b = el.getBoundingClientRect();
+  return { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+};
+
+/** 편집 화면 뿌리에서 구간·칸 사각형을 잰다(집을 때 한 번). 칸은 [data-v2-edit-cell]·[data-v2-edit-blank] 를 DOM 순서로 */
+export function measureV2DropZones(root: HTMLElement): V2DropZones {
+  const zone = (name: string) =>
+    root.querySelector(`[data-v2-edit-zone="${name}"]`);
+  const cellsIn = (z: Element) =>
+    [...z.querySelectorAll('[data-v2-edit-cell], [data-v2-edit-blank]')].map(
+      (el) => ({
+        rect: toRect(el),
+        blank: el.hasAttribute('data-v2-edit-blank'),
+      }),
+    );
+  const empty: V2Rect = { left: 0, top: 0, right: 0, bottom: 0 };
+  const mainEl = zone('main');
+  const moreEl = zone('more');
+  const hiddenEl = zone('hidden');
+  const groups = [...root.querySelectorAll('[data-v2-edit-group]')].map(toRect);
+  const group = groups.reduce(
+    (a, b) => ({
+      left: Math.min(a.left, b.left),
+      top: Math.min(a.top, b.top),
+      right: Math.max(a.right, b.right),
+      bottom: Math.max(a.bottom, b.bottom),
+    }),
+    groups[0] ?? empty,
+  );
+  return {
+    main: mainEl
+      ? { box: toRect(mainEl), cells: cellsIn(mainEl) }
+      : { box: empty, cells: [] },
+    more: moreEl ? { box: toRect(moreEl), cells: cellsIn(moreEl) } : null,
+    hidden: hiddenEl ? { box: toRect(hiddenEl) } : null,
+    group,
+  };
 }
 
-export const V2BarEditor: React.FC<
-  {
-    bars: readonly V2BarDef[];
-    editing: 0 | 1;
-    onSwitch: (i: 0 | 1) => void;
-    onDone: () => void;
-  } & V2EditorCellHooks
-> = observer(
-  ({
-    bars,
-    editing,
-    onSwitch,
-    onDone,
-    draggingId,
-    onCellPointerDown,
-    backTint,
-  }) => {
-    useEffect(() => {
-      const handle = backStackService.push(onDone);
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onDone();
-        }
-      };
-      window.addEventListener('keydown', onKey, true);
-      return () => {
-        handle.remove();
-        window.removeEventListener('keydown', onKey, true);
-      };
-    }, [onDone]);
+interface V2DragState {
+  item: V2BarItem;
+  x: number;
+  y: number;
+  /** 손가락과 칸 왼쪽 위 사이 거리 — 복제본이 손가락에 붙어 다니게 */
+  dx: number;
+  dy: number;
+  w: number;
+  h: number;
+  drop: V2BarDrop | null;
+}
 
-    const def = bars[editing] ?? bars[0];
-    const r = resolveV2BarDef(def, appState.uiMobileV2Bars);
-    const byId = v2ItemMap(def);
-    const pick = (ids: string[]) =>
-      ids.map((id) => byId.get(id)).filter((x): x is V2BarItem => !!x);
-    const perRow = v2PerRow(def);
-    const main = pick(r.main);
-    const more = pick(r.more);
-    const hidden = pick(r.hidden);
-    const cell = (it: V2BarItem, dim?: boolean) => (
-      <V2EditCell
-        key={it.id}
-        item={it}
-        dim={dim}
-        dragging={draggingId === it.id}
-        onPointerDown={
-          onCellPointerDown ? (e) => onCellPointerDown(it.id, e) : undefined
-        }
+const HIDE_TINT = 'rgba(239,68,68,0.22)';
+const BACK_TINT = 'rgba(0,0,0,0.25)';
+
+export const V2BarEditor: React.FC<{
+  bars: readonly V2BarDef[];
+  editing: 0 | 1;
+  onSwitch: (i: 0 | 1) => void;
+  onDone: () => void;
+}> = observer(({ bars, editing, onSwitch, onDone }) => {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [drag, setDrag] = useState<V2DragState | null>(null);
+  // 끄는 중 창 이벤트 해제 — 편집이 끝나 언마운트되면(뒤로 가기 등) 저장 없이 버린다
+  const stopDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDragRef.current?.(), []);
+
+  useEffect(() => {
+    const handle = backStackService.push(onDone);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onDone();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      handle.remove();
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [onDone]);
+
+  const def = bars[editing] ?? bars[0];
+  const r = resolveV2BarDef(def, appState.uiMobileV2Bars);
+  const byId = v2ItemMap(def);
+  const pick = (ids: string[]) =>
+    ids.map((id) => byId.get(id)).filter((x): x is V2BarItem => !!x);
+  const perRow = v2PerRow(def);
+  const main = pick(r.main);
+  const more = pick(r.more);
+  const hidden = pick(r.hidden);
+  const startDrag = (it: V2BarItem, e: React.PointerEvent<HTMLDivElement>) => {
+    const root = rootRef.current;
+    if (!root || (e.button ?? 0) > 0) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (err) {
+      /* 합성 이벤트 등 캡처 불가 — 창 이벤트로 따라간다 */
+    }
+    const zones = measureV2DropZones(root);
+    const cellRect = e.currentTarget.getBoundingClientRect();
+    hapticTick();
+    let cur: V2DragState = {
+      item: it,
+      x: e.clientX,
+      y: e.clientY,
+      dx: e.clientX - cellRect.left,
+      dy: e.clientY - cellRect.top,
+      w: cellRect.width,
+      h: cellRect.height,
+      drop: null,
+    };
+    setDrag(cur);
+    const onMove = (ev: PointerEvent) => {
+      cur = {
+        ...cur,
+        x: ev.clientX,
+        y: ev.clientY,
+        drop: pickV2Drop(ev.clientX, ev.clientY, zones),
+      };
+      setDrag(cur);
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      stopDragRef.current = null;
+    };
+    const onCancel = () => {
+      stop();
+      setDrag(null);
+    };
+    const onUp = (ev: PointerEvent) => {
+      stop();
+      setDrag(null);
+      const drop = pickV2Drop(ev.clientX, ev.clientY, zones);
+      if (!drop) return;
+      // 놓는 순간의 최신 배치 기준(연달아 옮겨도 앞 결과 위에 쌓이게)
+      const saved = appState.uiMobileV2Bars;
+      const now = resolveV2BarDef(def, saved);
+      const next = moveV2BarItem(
+        now.layout,
+        [...now.main, ...now.more],
+        it.id,
+        drop,
+      );
+      if (JSON.stringify(next) === JSON.stringify(now.layout)) return; // 제자리(탭 등)는 쓰지 않는다
+      persistV2Bars({ ...saved, [def.id]: next });
+    };
+    stopDragRef.current?.();
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    stopDragRef.current = stop;
+  };
+  const cell = (it: V2BarItem, dim?: boolean) => (
+    <V2EditCell
+      key={it.id}
+      item={it}
+      dim={dim}
+      dragging={drag?.item.id === it.id}
+      onPointerDown={(e) => startDrag(it, e)}
+    />
+  );
+  const rows = (items: V2BarItem[], dim?: boolean) =>
+    (items.length > 0
+      ? tierRows(items, perRow)
+      : [Array.from({ length: perRow }, () => null)]
+    ).map((row, ri) => (
+      // eslint-disable-next-line react/no-array-index-key
+      <div key={ri} className="flex items-center gap-0.5 px-1 pt-[3px] pb-0.5">
+        {row.map((it, ci) =>
+          it ? (
+            cell(it, dim)
+          ) : (
+            // eslint-disable-next-line react/no-array-index-key
+            <EditBlank key={`blank-${ci}`} />
+          ),
+        )}
+      </div>
+    ));
+  const headBtn = 'h-7 px-2.5 rounded-[8px] text-[12px] clickable select-none';
+
+  return (
+    // display:contents — 상자를 만들지 않고 편집 화면 뿌리(잴 범위)만 표시한다
+    <div ref={rootRef} data-v2-edit="" className="contents">
+      <div
+        data-v2-edit-back=""
+        className="fixed inset-0 z-10"
+        style={{
+          background: drag?.drop?.zone === 'hidden' ? HIDE_TINT : BACK_TINT,
+        }}
+        onClick={swallowClick}
+        onContextMenu={(e) => e.preventDefault()}
       />
-    );
-    const rows = (items: V2BarItem[], dim?: boolean) =>
-      (items.length > 0
-        ? tierRows(items, perRow)
-        : [Array.from({ length: perRow }, () => null)]
-      ).map((row, ri) => (
-        // eslint-disable-next-line react/no-array-index-key
+      <div
+        data-v2-edit-group=""
+        data-edge-swipe-ignore=""
+        className="absolute left-0 right-0 bottom-full z-20 flex flex-col bg-[var(--c-zone)] border-t line-color shadow-[0_-6px_16px_rgba(0,0,0,0.25)]"
+      >
         <div
-          key={ri}
-          className="flex items-center gap-0.5 px-1 pt-[3px] pb-0.5"
+          data-v2-edit-head=""
+          className="flex items-center gap-1 px-1.5 h-9"
         >
-          {row.map((it, ci) =>
-            it ? (
-              cell(it, dim)
+          <button
+            type="button"
+            data-v2-edit-reset=""
+            className={`${headBtn} text-sub`}
+            onClick={() =>
+              persistV2Bars(resetV2Bar(appState.uiMobileV2Bars, def.id))
+            }
+          >
+            초기화
+          </button>
+          <div className="flex-1 flex items-center justify-center gap-1 min-w-0">
+            {bars.length > 1 ? (
+              ([0, 1] as const).map((i) => (
+                <button
+                  key={i}
+                  type="button"
+                  data-v2-edit-switch={String(i)}
+                  aria-pressed={editing === i}
+                  className={`${headBtn} ${editing === i ? 'bg-sky-500/15 text-sky-500' : 'text-sub'}`}
+                  onClick={() => onSwitch(i)}
+                >
+                  {i === 0 ? '평소 줄' : '선택 중 줄'}
+                </button>
+              ))
             ) : (
+              <span className="text-[12px] text-sub truncate">
+                끌어서 순서 바꾸기
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            data-v2-edit-done=""
+            className={`${headBtn} text-sky-500 font-semibold`}
+            onClick={onDone}
+          >
+            완료
+          </button>
+        </div>
+        {def.more && <div data-v2-edit-zone="more">{rows(more)}</div>}
+      </div>
+      <div
+        data-v2-edit-group=""
+        data-v2-edit-zone="main"
+        data-edge-swipe-ignore=""
+        className="relative z-20"
+      >
+        <V2MainRow selecting={def.selecting}>
+          {main.map((it) => cell(it))}
+          {Array.from(
+            { length: Math.max(0, def.mainCount - main.length) },
+            (_, i) => (
               // eslint-disable-next-line react/no-array-index-key
-              <EditBlank key={`blank-${ci}`} />
+              <EditBlank key={`blank-${i}`} />
             ),
           )}
-        </div>
-      ));
-    const headBtn =
-      'h-7 px-2.5 rounded-[8px] text-[12px] clickable select-none';
-
-    return (
-      <>
-        <div
-          data-v2-edit-back=""
-          className="fixed inset-0 z-10"
-          style={{ background: backTint ?? 'rgba(0,0,0,0.25)' }}
-          onClick={swallowClick}
-          onContextMenu={(e) => e.preventDefault()}
-        />
-        <div
-          data-v2-edit-group=""
-          data-edge-swipe-ignore=""
-          className="absolute left-0 right-0 bottom-full z-20 flex flex-col bg-[var(--c-zone)] border-t line-color shadow-[0_-6px_16px_rgba(0,0,0,0.25)]"
-        >
-          <div
-            data-v2-edit-head=""
-            className="flex items-center gap-1 px-1.5 h-9"
-          >
-            <button
-              type="button"
-              data-v2-edit-reset=""
-              className={`${headBtn} text-sub`}
-              onClick={() =>
-                persistV2Bars(resetV2Bar(appState.uiMobileV2Bars, def.id))
-              }
-            >
-              초기화
-            </button>
-            <div className="flex-1 flex items-center justify-center gap-1 min-w-0">
-              {bars.length > 1 ? (
-                ([0, 1] as const).map((i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    data-v2-edit-switch={String(i)}
-                    aria-pressed={editing === i}
-                    className={`${headBtn} ${editing === i ? 'bg-sky-500/15 text-sky-500' : 'text-sub'}`}
-                    onClick={() => onSwitch(i)}
-                  >
-                    {i === 0 ? '평소 줄' : '선택 중 줄'}
-                  </button>
-                ))
-              ) : (
-                <span className="text-[12px] text-sub truncate">
-                  끌어서 순서 바꾸기
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              data-v2-edit-done=""
-              className={`${headBtn} text-sky-500 font-semibold`}
-              onClick={onDone}
-            >
-              완료
-            </button>
-          </div>
-          {def.more && <div data-v2-edit-zone="more">{rows(more)}</div>}
-        </div>
-        <div
-          data-v2-edit-group=""
-          data-v2-edit-zone="main"
-          data-edge-swipe-ignore=""
-          className="relative z-20"
-        >
-          <V2MainRow selecting={def.selecting}>
-            {main.map((it) => cell(it))}
-            {Array.from(
-              { length: Math.max(0, def.mainCount - main.length) },
-              (_, i) => (
-                // eslint-disable-next-line react/no-array-index-key
-                <EditBlank key={`blank-${i}`} />
-              ),
-            )}
-            {def.more && (
-              <div className="flex-1 basis-0 min-w-0 flex pointer-events-none opacity-40">
-                <V2Slot def={{ ...def.more, onTap: () => {} }} />
-              </div>
-            )}
-            {def.end?.map((s) => (
-              <div
-                key={s.key}
-                className="flex-1 basis-0 min-w-0 flex pointer-events-none opacity-40"
-              >
-                <V2Slot def={{ ...s, onTap: () => {} }} />
-              </div>
-            ))}
-          </V2MainRow>
-        </div>
-        <div
-          data-v2-edit-group=""
-          data-v2-edit-zone="hidden"
-          data-edge-swipe-ignore=""
-          className="relative z-20 bg-[var(--c-zone)] border-t line-color"
-        >
-          {hidden.length > 0 ? (
-            <>
-              <div className="px-2 pt-1 text-[11px] text-sub">
-                숨긴 버튼 — 끌어서 다시 꺼내기
-              </div>
-              {rows(hidden, true)}
-            </>
-          ) : (
-            <div className="px-2 py-2 text-[11px] text-sub text-center">
-              멀리 끌어다 놓으면 숨겨집니다
+          {def.more && (
+            <div className="flex-1 basis-0 min-w-0 flex pointer-events-none opacity-40">
+              <V2Slot def={{ ...def.more, onTap: () => {} }} />
             </div>
           )}
-        </div>
-      </>
-    );
-  },
-);
+          {def.end?.map((s) => (
+            <div
+              key={s.key}
+              className="flex-1 basis-0 min-w-0 flex pointer-events-none opacity-40"
+            >
+              <V2Slot def={{ ...s, onTap: () => {} }} />
+            </div>
+          ))}
+        </V2MainRow>
+      </div>
+      <div
+        data-v2-edit-group=""
+        data-v2-edit-zone="hidden"
+        data-edge-swipe-ignore=""
+        className="relative z-20 bg-[var(--c-zone)] border-t line-color"
+      >
+        {hidden.length > 0 ? (
+          <>
+            <div className="px-2 pt-1 text-[11px] text-sub">
+              숨긴 버튼 — 끌어서 다시 꺼내기
+            </div>
+            {rows(hidden, true)}
+          </>
+        ) : (
+          <div className="px-2 py-2 text-[11px] text-sub text-center">
+            멀리 끌어다 놓으면 숨겨집니다
+          </div>
+        )}
+      </div>
+      {drag &&
+        createPortal(
+          <div
+            data-v2-drag-ghost=""
+            className="fixed pointer-events-none z-[var(--z-context-menu)] flex items-center justify-center rounded-[10px] bg-[var(--c-zone)] border line-color shadow-[0_6px_16px_rgba(0,0,0,0.35)] text-sub"
+            style={{
+              left: drag.x - drag.dx,
+              top: drag.y - drag.dy,
+              width: drag.w,
+              height: drag.h,
+            }}
+          >
+            {drag.drop?.zone === 'hidden' && (
+              <span
+                data-v2-hide-pill=""
+                className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-[8px] bg-red-500 text-white text-[11px]"
+              >
+                놓으면 숨김
+              </span>
+            )}
+            <V2EditCellBody item={drag.item} />
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+});
