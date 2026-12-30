@@ -1,4 +1,4 @@
-import { toJS } from 'mobx';
+import { runInAction, toJS } from 'mobx';
 import type { UiMobileV2Bars } from '../../main/config';
 import { backend } from '.';
 import { appState } from './AppService';
@@ -11,7 +11,10 @@ let latest: UiMobileV2Bars = {};
 
 export async function persistV2Bars(next: UiMobileV2Bars): Promise<void> {
   latest = toJS(next);
-  appState.uiMobileV2Bars = latest;
+  const snapshot = latest;
+  runInAction(() => {
+    appState.uiMobileV2Bars = snapshot;
+  });
   try {
     const config = await backend.getConfig();
     await backend.setConfig({ ...config, uiMobileV2Bars: latest });

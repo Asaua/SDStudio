@@ -433,3 +433,12 @@ export function resolveV2BarDef(def: V2BarDef, saved: UiMobileV2Bars): V2BarReso
     def.mainCount,
   );
 }
+
+/** id → 칸(중복 id 는 첫 번째만 — 해석과 같은 규칙) */
+export function v2ItemMap(def: V2BarDef): Map<string, V2BarItem> {
+  const m = new Map<string, V2BarItem>();
+  def.items.forEach((it) => {
+    if (!m.has(it.id)) m.set(it.id, it);
+  });
+  return m;
+}

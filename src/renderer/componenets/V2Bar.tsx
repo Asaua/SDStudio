@@ -11,10 +11,12 @@ import {
   v2PerRow,
   V2Slot,
   V2TierRows,
+  v2ItemMap,
   type V2BarDef,
   type V2BarItem,
   type V2TierItem,
 } from './MobileV2Bars';
+import { V2BarEditor } from './V2BarEditor';
 
 // 모바일 V2 하단 줄(2026-12-30 사용자 결정) — 저장된 배치(appState.uiMobileV2Bars)대로 하단 줄·더보기를 그린다.
 //  · 손대지 않은 줄은 화면이 넘긴 기본 순서 그대로(= 현행 모양).
@@ -23,18 +25,11 @@ import {
 
 export type V2WrapperProps = { [attr: `data-${string}`]: string | undefined };
 
-/** id → 칸(중복 id 는 첫 번째만 — 해석과 같은 규칙) */
-export function v2ItemMap(def: V2BarDef): Map<string, V2BarItem> {
-  const m = new Map<string, V2BarItem>();
-  def.items.forEach((it) => {
-    if (!m.has(it.id)) m.set(it.id, it);
-  });
-  return m;
-}
-
 /** 더보기 둘째 줄에 놓을 모양 */
 export function v2AsTierItem(it: V2BarItem): V2TierItem {
-  return it.kind === 'slot' ? slotAsTierItem(it.def) : { id: it.id, label: it.label, node: it.node };
+  return it.kind === 'slot'
+    ? slotAsTierItem(it.def)
+    : { id: it.id, label: it.label, node: it.node };
 }
 
 /** 하단 줄에 놓을 모양 */
@@ -46,7 +41,11 @@ export const V2MainCell: React.FC<{ item: V2BarItem }> = ({ item }) =>
   );
 
 export const V2MainBlank: React.FC = () => (
-  <div data-v2-main-blank="" aria-hidden="true" className={`invisible ${V2_CELL_CLASS}`} />
+  <div
+    data-v2-main-blank=""
+    aria-hidden="true"
+    className={`invisible ${V2_CELL_CLASS}`}
+  />
 );
 
 export const V2Bar: React.FC<{
@@ -60,16 +59,18 @@ export const V2Bar: React.FC<{
   guideMoreTools?: boolean;
 }> = observer(({ bars, active, wrapperProps, guideMoreTools }) => {
   const [moreOpen, setMoreOpen] = useState(false);
-  const [, setEditing] = useState<0 | 1 | null>(null);
+  const [editing, setEditing] = useState<0 | 1 | null>(null);
   useEffect(() => setMoreOpen(false), [active]);
   const closeMore = useCallback(() => setMoreOpen(false), []);
+  const doneEditing = useCallback(() => setEditing(null), []);
 
   const saved = appState.uiMobileV2Bars;
   const base = resolveV2BarDef(bars[0], saved);
   const def = bars[active] ?? bars[0];
   const r = def === bars[0] ? base : resolveV2BarDef(def, saved);
   const byId = v2ItemMap(def);
-  const pick = (ids: string[]) => ids.map((id) => byId.get(id)).filter((x): x is V2BarItem => !!x);
+  const pick = (ids: string[]) =>
+    ids.map((id) => byId.get(id)).filter((x): x is V2BarItem => !!x);
   const main = pick(r.main);
 
   return (
@@ -80,38 +81,62 @@ export const V2Bar: React.FC<{
       {...v2BarMarkers(base)}
       data-guide-more-tools={guideMoreTools ? base.more.join(' ') : undefined}
     >
-      {def.more && (
-        <V2TierRows
-          open={moreOpen}
-          onClose={closeMore}
-          perRow={v2PerRow(def)}
-          items={pick(r.more).map(v2AsTierItem)}
-          header={
-            <button
-              type="button"
-              data-v2-edit-entry=""
-              className="w-full h-8 flex items-center justify-center gap-1 text-[12px] text-sub clickable select-none"
-              onClick={() => {
-                setMoreOpen(false);
-                setEditing(active);
-              }}
-            >
-              편집
-            </button>
-          }
+      {editing !== null ? (
+        <V2BarEditor
+          bars={bars}
+          editing={editing}
+          onSwitch={setEditing}
+          onDone={doneEditing}
         />
+      ) : (
+        <>
+          {def.more && (
+            <V2TierRows
+              open={moreOpen}
+              onClose={closeMore}
+              perRow={v2PerRow(def)}
+              items={pick(r.more).map(v2AsTierItem)}
+              header={
+                <button
+                  type="button"
+                  data-v2-edit-entry=""
+                  className="w-full h-8 flex items-center justify-center gap-1 text-[12px] text-sub clickable select-none"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setEditing(active);
+                  }}
+                >
+                  편집
+                </button>
+              }
+            />
+          )}
+          <V2MainRow selecting={def.selecting}>
+            {main.map((it) => (
+              <V2MainCell key={it.id} item={it} />
+            ))}
+            {Array.from(
+              { length: Math.max(0, def.mainCount - main.length) },
+              (_, i) => (
+                // eslint-disable-next-line react/no-array-index-key
+                <V2MainBlank key={`blank-${i}`} />
+              ),
+            )}
+            {def.more && (
+              <V2Slot
+                def={{
+                  ...def.more,
+                  onTap: () => setMoreOpen(true),
+                  expanded: moreOpen,
+                }}
+              />
+            )}
+            {def.end?.map((s) => (
+              <V2Slot key={s.key} def={s} />
+            ))}
+          </V2MainRow>
+        </>
       )}
-      <V2MainRow selecting={def.selecting}>
-        {main.map((it) => (
-          <V2MainCell key={it.id} item={it} />
-        ))}
-        {Array.from({ length: Math.max(0, def.mainCount - main.length) }, (_, i) => (
-          // eslint-disable-next-line react/no-array-index-key
-          <V2MainBlank key={`blank-${i}`} />
-        ))}
-        {def.more && <V2Slot def={{ ...def.more, onTap: () => setMoreOpen(true), expanded: moreOpen }} />}
-        {def.end?.map((s) => <V2Slot key={s.key} def={s} />)}
-      </V2MainRow>
     </div>
   );
 });
