@@ -89,6 +89,29 @@ export function resetV2Bar(bars: UiMobileV2Bars, id: V2BarId): UiMobileV2Bars {
   return next;
 }
 
+// ── 상단 작업 탭 줄(2026-12-30 사용자 결정: 안 쓰는 탭이 자리만 차지한다) ──
+// 더보기 없이 보이는 탭은 전부 한 줄. 탭 id = 탭의 사용 설명서 표식(guideTarget). 저장은 uiMobileV2Bars.tabs.
+
+/** 숨길 수 없는 탭 — 「이미지생성」. 편집 입구(씬 목록 더보기 → 편집)가 이 탭에 있어 숨기면 되돌릴 길이 없다 */
+export const V2_TABS_FIXED = 'image-generation-tab';
+
+export function resolveV2Tabs(
+  available: readonly string[],
+  saved: V2BarLayout | undefined,
+): { visible: string[]; hidden: string[]; layout: V2BarLayout } {
+  const cleaned =
+    saved?.hidden?.includes(V2_TABS_FIXED)
+      ? { ...saved, hidden: saved.hidden.filter((id) => id !== V2_TABS_FIXED) }
+      : saved;
+  const r = resolveV2Bar(available, cleaned, Infinity);
+  return { visible: r.main, hidden: r.hidden, layout: r.layout };
+}
+
+/** 숨긴 탭의 설명서 안내 */
+export function v2HiddenTabGuideText(label: string): string {
+  return `「${label}」 탭이 숨겨져 있습니다. 씬 목록 더보기 → 편집에서 다시 꺼낼 수 있습니다.`;
+}
+
 // ── 래퍼 표식(사용 설명서가 DOM 만 보고 위치를 안다) ──
 
 export function v2BarMarkers(r: V2BarResolved): { 'data-v2-more-ids': string; 'data-v2-hidden-ids': string } {

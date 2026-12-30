@@ -262,7 +262,7 @@ export interface UiToolbarConfig {
 }
 
 // 모바일 V2 하단 줄 버튼 배치(2026-12-30). 줄 id 는 배포 후 불변 계약.
-export type V2BarId = 'scene' | 'scene-select' | 'grid' | 'grid-select' | 'detail';
+export type V2BarId = 'scene' | 'scene-select' | 'grid' | 'grid-select' | 'detail' | 'tabs'; // tabs = 상단 작업 탭 줄
 export interface V2BarLayout {
   order: string[]; // 하단 줄+더보기 합친 순서(고정 칸 제외). 앞 mainCount 개가 하단 줄
   hidden?: string[]; // 숨긴 버튼 id(숨긴 순서)

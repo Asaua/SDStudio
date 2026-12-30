@@ -118,3 +118,32 @@ describe('pickV2Drop (2026-12-30)', () => {
     expect(pickV2Drop(100, 500, z)).toEqual({ zone: 'hidden' });
   });
 });
+
+// 모바일 V2 상단 작업 탭 줄(2026-12-30 사용자 결정: 안 쓰는 탭이 자리만 차지) — 순서·숨김. 더보기 없이 전부 한 줄.
+import { resolveV2Tabs, v2HiddenTabGuideText, V2_TABS_FIXED } from '../v2BarLayout';
+
+describe('resolveV2Tabs (2026-12-30)', () => {
+  const tabs = [V2_TABS_FIXED, 'image-variant-tab', 'global-preset-tab', 'artist-library-tab', 'quick-gen'];
+  it('저장값이 없으면 기본 순서 그대로 전부 보인다', () => {
+    expect(resolveV2Tabs(tabs, undefined)).toEqual({ visible: tabs, hidden: [], layout: { order: tabs } });
+  });
+  it('저장 순서대로, 숨긴 탭은 빠진다', () => {
+    const r = resolveV2Tabs(tabs, { order: ['quick-gen', V2_TABS_FIXED, 'image-variant-tab'], hidden: ['artist-library-tab', 'global-preset-tab'] });
+    expect(r.visible).toEqual(['quick-gen', V2_TABS_FIXED, 'image-variant-tab']);
+    expect(r.hidden).toEqual(['artist-library-tab', 'global-preset-tab']);
+  });
+  it('「이미지생성」은 저장값에 숨김으로 있어도 보인다(편집 입구가 그 탭에 있다)', () => {
+    const r = resolveV2Tabs(tabs, { order: tabs.slice(1), hidden: [V2_TABS_FIXED] });
+    expect(r.visible).toContain(V2_TABS_FIXED);
+    expect(r.hidden).not.toContain(V2_TABS_FIXED);
+    expect(r.layout.hidden ?? []).not.toContain(V2_TABS_FIXED);
+  });
+  it('지금 없는 탭(에이전트 미사용)은 건너뛰고, 생기면 기본 순서상 자리로 들어온다', () => {
+    const saved = { order: ['quick-gen', V2_TABS_FIXED] };
+    expect(resolveV2Tabs([V2_TABS_FIXED, 'quick-gen'], { order: ['quick-gen', 'agent-chat-tab', V2_TABS_FIXED] }).visible).toEqual(['quick-gen', V2_TABS_FIXED]);
+    expect(resolveV2Tabs([V2_TABS_FIXED, 'quick-gen', 'agent-chat-tab'], saved).visible).toEqual(['quick-gen', 'agent-chat-tab', V2_TABS_FIXED]);
+  });
+  it('숨긴 탭 설명서 안내는 편집 입구를 알려 준다', () => {
+    expect(v2HiddenTabGuideText('이미지변형')).toBe('「이미지변형」 탭이 숨겨져 있습니다. 씬 목록 더보기 → 편집에서 다시 꺼낼 수 있습니다.');
+  });
+});
