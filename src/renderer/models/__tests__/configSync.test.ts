@@ -59,6 +59,10 @@ describe('화이트리스트', () => {
     for (const f of CONFIG_SYNC_EXCLUDED) expect(white.has(f)).toBe(false);
   });
 
+  it('모바일 V2 하단 줄 배치(uiMobileV2Bars)는 기기별 — 제외 목록(uiToolbar 와 같은 취급)', () => {
+    expect(CONFIG_SYNC_EXCLUDED).toContain('uiMobileV2Bars');
+  });
+
   it('내보내기 파일에는 화이트리스트만 담기고 제외 필드·토큰류 값은 없다', () => {
     const file = buildConfigExport(fullConfig, META);
     const text = JSON.stringify(file);

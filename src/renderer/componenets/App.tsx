@@ -329,6 +329,7 @@ export const App = observer(() => {
       appState.uiCompanionSlots = conf.uiCompanionSlots ?? {};
       appState.uiLayoutTemplate = conf.uiLayoutTemplate ?? defaultLayoutTemplateId(isMobile);
       appState.uiMobileV2Parts = conf.uiMobileV2Parts;
+      appState.uiMobileV2Bars = conf.uiMobileV2Bars ?? {};
       appState.uiPresetIconRow = conf.uiPresetIconRow ?? false;
       appState.uiToolbarButtonNames = conf.uiToolbarButtonNames ?? true;
       // 시작 시 단축키 도움말 — 첫 읽기 때 한 번만(config-changed 로 다시 읽어도 사용자가 연 패널을 닫지 않음)

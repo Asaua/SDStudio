@@ -161,6 +161,9 @@ export interface Config {
   uiLayoutTemplate?: string;
   // 모바일 V2 부위별 적용(2026-09-27). 없으면 전부 켬.
   uiMobileV2Parts?: { main?: boolean; editor?: boolean; grid?: boolean; detail?: boolean };
+  // 모바일 V2 하단 줄 버튼 배치(2026-12-30). 키 = 줄 id(배포 후 불변). 없음 = 기본 배치(현행).
+  // 해석은 renderer models/v2BarLayout.ts 단일 출처.
+  uiMobileV2Bars?: UiMobileV2Bars;
   // 모바일 기본 배치=V2 전환 완료 표식(2026-09-27). 있으면 자동 전환·안내를 다시 하지 않는다(models/mobileV2Default.ts).
   mobileV2IntroDone?: boolean;
   // PC 전용 플로팅 생성 컨트롤(TaskQueueControl)의 분리 여부·위치.
@@ -257,6 +260,14 @@ export interface UiToolbarConfig {
   areas?: Record<string, UiToolbarAreaLayout>;
   schema?: 2;
 }
+
+// 모바일 V2 하단 줄 버튼 배치(2026-12-30). 줄 id 는 배포 후 불변 계약.
+export type V2BarId = 'scene' | 'scene-select' | 'grid' | 'grid-select' | 'detail';
+export interface V2BarLayout {
+  order: string[]; // 하단 줄+더보기 합친 순서(고정 칸 제외). 앞 mainCount 개가 하단 줄
+  hidden?: string[]; // 숨긴 버튼 id(숨긴 순서)
+}
+export type UiMobileV2Bars = Partial<Record<V2BarId, V2BarLayout>>;
 
 // UI 색 커스터마이징의 "의도"를 저장(파생값이 아닌 원본). 전부 옵셔널=하위호환.
 export interface UiThemeConfig {

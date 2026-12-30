@@ -37,7 +37,7 @@ import {
 } from './deleteFlowRules';
 import { deleteProjectRecorded } from './projectDeleteUndo';
 import { PROJECT_RETENTION_DAYS } from './TrashService';
-import type { Config, UiToolbarConfig, UiLayoutSlots } from '../../main/config';
+import type { Config, UiToolbarConfig, UiLayoutSlots, UiMobileV2Bars } from '../../main/config';
 import type { GlobalPresetType, IGlobalPresetEntry } from './GlobalPresetService';
 import { SUPPORTED_GLOBAL_PRESET_TYPES } from './GlobalPresetService';
 import { isOutputImageFile, isImportImageMime } from './imageFormats';
@@ -333,6 +333,9 @@ export class AppState {
   @observable accessor uiLayoutTemplate: string = 'classic';
   // 모바일 V2 부위별 적용(config.uiMobileV2Parts 미러, 2026-09-27). undefined = 전부 켬. 판정은 mobileV2.ts isV2(part).
   @observable accessor uiMobileV2Parts: Partial<MobileV2Parts> | undefined = undefined;
+  // 모바일 V2 하단 줄 버튼 배치(config.uiMobileV2Bars 미러, 2026-12-30). 빈 객체 = 전부 기본 배치.
+  // 해석은 v2BarLayout.ts resolveV2Bar, 저장은 v2BarStore.ts persistV2Bars.
+  @observable accessor uiMobileV2Bars: UiMobileV2Bars = {};
   // 모바일 V2 기본 전환 안내 창 대기(bootstrap 이 세우고 App 이 bootReady 뒤 한 번 띄운다, 2026-09-27).
   @observable accessor mobileV2IntroPending: boolean = false;
 

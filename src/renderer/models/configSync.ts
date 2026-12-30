@@ -114,6 +114,8 @@ export const CONFIG_SYNC_EXCLUDED = [
   'notifPermissionDeclined',
   'batteryPermissionDeclined',
   'uiMobileV2Parts',
+  // 모바일 V2 하단 줄 버튼 배치(2026-12-30) — uiToolbar 와 같은 취급(기기별 배치)
+  'uiMobileV2Bars',
   'mobileV2IntroDone',
   'genWidget',
   'uiLayoutTemplate',
