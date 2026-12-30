@@ -3,10 +3,13 @@ import { createPortal } from 'react-dom';
 import { appState } from '../models/AppService';
 import { backStackService } from '../models/BackStackService';
 import { tierRows } from '../models/mobileV2';
+import { resolveV2Bar, type V2BarResolved } from '../models/v2BarLayout';
+import type { UiMobileV2Bars, V2BarId } from '../../main/config';
 import { UndoBarSlot, V2_ROW_SELECT_TINT } from './UndoBarSlot';
 
 // 모바일 V2 의 하단 메인 줄(탭 바 모양)과 "위로 밀기 빠른 실행"(2026-09-21).
 //  · 메인 줄: 아이콘+이름이 세로로 놓인 같은 폭의 칸. 칸 구성은 고정(사용자 결정) — 길게 눌러 이동 대상이 아니다.
+//    (2026-12-30) 순서·숨김은 더보기 안 「편집」의 편집 상태에서만 바꾼다(V2Bar.tsx). 평소에는 여전히 길게 눌러 옮기지 않는다.
 //  · 위로 밀기: 같은 기능의 "빠른 변형"이 있는 칸에만 단다. 누르는 순간 칸 위로 안내 기둥이 솟고 화살표가 아래→위로 흐른다.
 //    40px 이상 세로 우세로 밀면 기둥이 차며 「놓으면 실행」, 그 상태에서 떼면 빠른 실행. 다시 내리면 취소(탭 동작도 실행 안 함).
 //    계약: 밀기는 지름길일 뿐(같은 기능에 탭 경로로도 닿아야 함), 삭제류에는 달지 않는다.
@@ -103,7 +106,7 @@ const SwipeHint: React.FC<{
   );
 };
 
-const V2Slot: React.FC<{ def: V2SlotDef }> = ({ def }) => {
+export const V2Slot: React.FC<{ def: V2SlotDef }> = ({ def }) => {
   const ref = useRef<HTMLButtonElement | null>(null);
   const gesture = useRef<{ x: number; y: number; moved: boolean; armed: boolean } | null>(null);
   const skipClick = useRef(false);
@@ -222,7 +225,40 @@ export interface V2TierItem {
   label: string;
   /** 기존 툴바 버튼 노드 그대로(onClick 재배선 없음 — ToolbarOverflowMenu 와 같은 원칙) */
   node: ReactNode;
+  /** 칸 글자색(없으면 text-sub) — 더보기에 놓인 메인 칸이 톤(삭제 빨강 등)을 옮겨 올 때(2026-12-30) */
+  cellClass?: string;
 }
+
+/** 하단 줄·더보기 칸 공통 모양(46px 칸, 글자색 제외) */
+export const V2_CELL_CLASS =
+  'relative flex-1 basis-0 min-w-0 h-[46px] flex flex-col items-center justify-center gap-px px-0.5 rounded-[10px] select-none';
+
+// 더보기 칸(기존 버튼 노드 + 라벨) — 더보기 둘째 줄과, 편집으로 하단 줄에 올라온 노드 칸이 같이 쓴다(2026-12-30 V2TierRows 에서 분리).
+export const V2NodeCell: React.FC<{ item: V2TierItem; onAfterTap?: () => void }> = ({ item, onAfterTap }) => (
+  <div
+    data-v2-tier-cell={item.id}
+    className={`v2-tier-cell clickable ${V2_CELL_CLASS} ${item.cellClass ?? 'text-sub'}`}
+    onClick={(e) => {
+      // 편집 모드 중에는 기능 오발 방지(ToolbarOverflowMenu 와 동일)
+      if (appState.editMode) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const target = e.target as HTMLElement;
+      if (!target.closest('button')) {
+        // 라벨/여백 탭 → 칸 안의 실제 버튼으로 위임. click() 이 버블로 다시 들어와 아래에서 접힌다.
+        e.currentTarget.querySelector('button')?.click();
+        return;
+      }
+      // 버튼 탭: 버블 단계라 버튼 자신의 onClick 이 먼저 실행된 뒤 접힘
+      onAfterTap?.();
+    }}
+  >
+    <div className="h-5 flex items-center justify-center">{item.node}</div>
+    <span className="text-[11px] leading-[13px] whitespace-nowrap max-w-full truncate">{item.label}</span>
+  </div>
+);
 
 // 더보기 둘째 줄(2계층, 2026-09-24 사용자 제안·목업 검수): 창을 여는 대신 메인 줄 바로 위에 같은 모양의 칸 줄이
 // 덮어 올라온다(본문을 밀지 않음). perRow 를 넘으면 줄을 더 쌓고, 남는 칸은 빈 칸으로 채워 칸 폭을 고정한다.
@@ -233,7 +269,9 @@ export const V2TierRows: React.FC<{
   onClose: () => void;
   items: V2TierItem[];
   perRow: number;
-}> = ({ open, onClose, items, perRow }) => {
+  /** 줄 묶음 맨 위(첫 줄 위)에 그리는 머리 칸 — 「편집」 입구(2026-12-30). 항목이 없어도 보인다 */
+  header?: ReactNode;
+}> = ({ open, onClose, items, perRow, header }) => {
   const tierRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -262,8 +300,6 @@ export const V2TierRows: React.FC<{
   }, [open, onClose]);
 
   if (!open) return null;
-  const cellClass =
-    'relative flex-1 basis-0 min-w-0 h-[46px] flex flex-col items-center justify-center gap-px px-0.5 rounded-[10px] select-none text-sub';
   return (
     <>
       <div
@@ -283,6 +319,7 @@ export const V2TierRows: React.FC<{
         data-edge-swipe-ignore=""
         className="absolute left-0 right-0 bottom-full z-20 flex flex-col bg-[var(--c-zone)] border-t line-color shadow-[0_-6px_16px_rgba(0,0,0,0.25)]"
       >
+        {header ? <div data-v2-tier-head="">{header}</div> : null}
         {tierRows(items, perRow).map((row, ri) => (
           <div
             // eslint-disable-next-line react/no-array-index-key
@@ -292,39 +329,14 @@ export const V2TierRows: React.FC<{
           >
             {row.map((item, ci) =>
               item ? (
-                <div
-                  key={item.id}
-                  data-v2-tier-cell={item.id}
-                  className={`v2-tier-cell clickable ${cellClass}`}
-                  onClick={(e) => {
-                    // 편집 모드 중에는 기능 오발 방지(ToolbarOverflowMenu 와 동일)
-                    if (appState.editMode) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      return;
-                    }
-                    const target = e.target as HTMLElement;
-                    if (!target.closest('button')) {
-                      // 라벨/여백 탭 → 칸 안의 실제 버튼으로 위임. click() 이 버블로 다시 들어와 아래에서 접힌다.
-                      e.currentTarget.querySelector('button')?.click();
-                      return;
-                    }
-                    // 버튼 탭: 버블 단계라 버튼 자신의 onClick 이 먼저 실행된 뒤 접힘
-                    onClose();
-                  }}
-                >
-                  <div className="h-5 flex items-center justify-center">{item.node}</div>
-                  <span className="text-[11px] leading-[13px] whitespace-nowrap max-w-full truncate">
-                    {item.label}
-                  </span>
-                </div>
+                <V2NodeCell key={item.id} item={item} onAfterTap={onClose} />
               ) : (
                 <div
                   // eslint-disable-next-line react/no-array-index-key
                   key={`blank-${ci}`}
                   data-v2-tier-blank=""
                   aria-hidden="true"
-                  className={`invisible ${cellClass}`}
+                  className={`invisible ${V2_CELL_CLASS}`}
                 />
               ),
             )}
@@ -336,9 +348,11 @@ export const V2TierRows: React.FC<{
   );
 };
 
-export const V2MainRow: React.FC<{ slots: V2SlotDef[]; selecting?: boolean }> = ({
+// slots = 지금처럼 메인 칸 정의, children = 그 뒤에 그대로 그릴 칸(V2Bar 가 노드 칸·빈칸·고정 칸을 넘긴다, 2026-12-30)
+export const V2MainRow: React.FC<{ slots?: V2SlotDef[]; selecting?: boolean; children?: ReactNode }> = ({
   slots,
   selecting,
+  children,
 }) => (
   <div
     data-v2-main-row={selecting ? 'select' : 'main'}
@@ -348,9 +362,74 @@ export const V2MainRow: React.FC<{ slots: V2SlotDef[]; selecting?: boolean }> = 
     className="relative flex-none flex items-center gap-0.5 px-1 pt-[3px] pb-0.5 border-t line-color"
     style={{ background: selecting ? V2_ROW_SELECT_TINT : undefined }}
   >
-    {slots.map((def) => (
+    {slots?.map((def) => (
       <V2Slot key={def.key} def={def} />
     ))}
+    {children}
     <UndoBarSlot tone={selecting ? 'row-select' : 'row'} />
   </div>
 );
+
+// ── 하단 줄 편집(2026-12-30 사용자 결정): 줄 정의와 칸 통합 타입 ──
+// 하단 줄 칸(V2SlotDef)과 더보기 칸(기존 버튼 노드)이 어느 쪽에든 놓일 수 있게 한 타입으로 받는다.
+
+export type V2BarItem =
+  | { id: string; kind: 'slot'; def: V2SlotDef } // 지금의 메인 칸
+  | { id: string; kind: 'node'; label: string; node: ReactNode }; // 지금의 더보기 칸
+
+export interface V2BarDef {
+  id: V2BarId;
+  /** 하단 줄 칸 수(고정 칸 제외) */
+  mainCount: number;
+  /** 이 줄에 올 수 있는 버튼 전부, 기본 순서(앞 mainCount 개 = 지금 하단 줄, 나머지 = 지금 더보기) */
+  items: V2BarItem[];
+  /** 고정 「더보기」 칸(없으면 더보기·「편집」 입구 없음 — scene-select). onTap·expanded 는 V2Bar 가 채운다 */
+  more?: Pick<V2SlotDef, 'key' | 'name' | 'icon' | 'guideTarget'>;
+  /** 더보기 뒤 고정 칸(「완료」 등), 이 순서로 끝에 */
+  end?: V2SlotDef[];
+  /** 선택 중 줄 모양(V2MainRow selecting) */
+  selecting?: boolean;
+}
+
+export function v2SlotItem(def: V2SlotDef): V2BarItem {
+  return { id: def.key, kind: 'slot', def };
+}
+
+export function v2NodeItem(t: V2TierItem): V2BarItem {
+  return { id: t.id, kind: 'node', label: t.label, node: t.node };
+}
+
+/** 더보기에 놓인 메인 칸 — 같은 표식·동작, 위로 밀기 없음(밀기는 지름길일 뿐), 톤은 칸 글자색으로 */
+export function slotAsTierItem(def: V2SlotDef): V2TierItem {
+  return {
+    id: def.key,
+    label: def.name,
+    cellClass: def.tone === 'danger' ? 'text-red-500' : def.tone === 'accent' ? 'text-sky-500' : undefined,
+    node: (
+      <button
+        type="button"
+        className="round-button"
+        data-v2-slot={def.key}
+        data-guide-target={def.guideTarget}
+        disabled={def.disabled}
+        aria-label={def.name}
+        onClick={def.onTap}
+      >
+        {def.icon}
+      </button>
+    ),
+  };
+}
+
+/** 더보기 둘째 줄 칸 수 = 하단 줄 칸 수 + 고정 칸 수(지금 줄 폭과 같게) */
+export function v2PerRow(def: V2BarDef): number {
+  return def.mainCount + (def.more ? 1 : 0) + (def.end?.length ?? 0);
+}
+
+export function resolveV2BarDef(def: V2BarDef, saved: UiMobileV2Bars): V2BarResolved {
+  return resolveV2Bar(
+    def.items.map((i) => i.id),
+    saved[def.id],
+    def.mainCount,
+  );
+}
