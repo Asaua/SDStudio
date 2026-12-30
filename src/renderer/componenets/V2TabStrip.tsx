@@ -14,6 +14,7 @@ import { swallowClick, useV2EditDrag, V2DragGhost } from './V2EditDrag';
 //  · 평소: 저장 순서대로, 숨긴 탭은 빼고 그린다. 탭 묶음이 줄면 왼쪽 씬 검색 칸(flex-1)이 그만큼 넓어진다.
 //  · 씬 목록 하단 줄 편집 중(appState.v2BarEditing = scene | scene-select)이면 이 줄도 함께 편집 상태 —
 //    끌어서 순서 바꾸기, 멀리 끌면 숨김, 숨긴 탭은 바로 아래 줄에서 다시 꺼낸다. 끝내기는 하단 줄 편집이 맡는다.
+//    화면에 안내 문구는 넣지 않는다(2026-12-30 사용자 결정).
 //  · 「이미지생성」은 숨기지 못한다(편집 입구가 그 탭에 있다). 버튼 순서만 바꾸고 본문은 원래 순번 그대로(다시 그리지 않음).
 
 export interface V2TabDef {
@@ -129,23 +130,20 @@ export const V2TabStrip: React.FC<{
       >
         {visible.map((t) => cell(t))}
       </div>
-      <div
-        data-v2-edit-group=""
-        data-v2-edit-zone="hidden"
-        data-edge-swipe-ignore=""
-        className="absolute left-0 right-0 top-full z-20 mt-1 rounded-[10px] bg-[var(--c-zone)] border line-color shadow-[0_6px_16px_rgba(0,0,0,0.25)]"
-      >
-        <div className="flex items-center gap-2 px-2 pt-1">
-          <span className="flex-1 min-w-0 text-[11px] text-sub truncate">
-            {hidden.length > 0
-              ? '숨긴 탭 — 끌어서 다시 꺼내기'
-              : '탭도 끌어서 순서 바꾸기 · 멀리 끌어다 놓으면 숨겨집니다'}
-          </span>
+      {/* 숨긴 탭 줄 — 숨긴 탭이나 바꾼 순서가 있을 때만, 한 줄로(안내 문구는 넣지 않는다, 2026-12-30 사용자 결정) */}
+      {(hidden.length > 0 || appState.uiMobileV2Bars.tabs) && (
+        <div
+          data-v2-edit-group=""
+          data-v2-edit-zone="hidden"
+          data-edge-swipe-ignore=""
+          className="absolute left-0 right-0 top-full z-20 mt-1 flex flex-wrap items-center gap-1 p-1 rounded-[10px] bg-[var(--c-zone)] border line-color shadow-[0_6px_16px_rgba(0,0,0,0.25)]"
+        >
+          {hidden.map((t) => cell(t, true))}
           {appState.uiMobileV2Bars.tabs && (
             <button
               type="button"
               data-v2-tabs-reset=""
-              className="h-6 px-2 rounded-[8px] text-[11px] text-sub clickable select-none"
+              className="ml-auto h-8 px-2 rounded-[8px] text-[12px] text-sub clickable select-none"
               onClick={() =>
                 persistV2Bars(resetV2Bar(appState.uiMobileV2Bars, 'tabs'))
               }
@@ -154,10 +152,7 @@ export const V2TabStrip: React.FC<{
             </button>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-2 min-h-[48px]">
-          {hidden.map((t) => cell(t, true))}
-        </div>
-      </div>
+      )}
       {drag && (
         <V2DragGhost drag={drag}>
           <span className="flex items-center">{drag.item.emoji}</span>

@@ -43,9 +43,10 @@ describe('V2BarEditor 편집 상태 (2026-12-30)', () => {
     openMore(container);
     const pushedBefore = backStackService.push.mock.calls.length; // 더보기 둘째 줄이 연 뒤로 가기 몫은 빼고 센다
     fireEvent.click(container.querySelector('[data-v2-edit-entry]')!);
-    expect(container.querySelector('[data-v2-edit-head]')!.textContent).toContain('끌어서 순서 바꾸기');
     expect([cellIds(container, 'main'), cellIds(container, 'more'), cellIds(container, 'hidden')]).toEqual([['a', 'b', 'c', 'd'], ['e', 'f'], []]);
-    expect(container.querySelector('[data-v2-edit-zone="hidden"]')!.textContent).toContain('멀리 끌어다 놓으면 숨겨집니다');
+    // 안내 문구는 넣지 않는다(2026-12-30 사용자 결정) — 숨긴 것이 없으면 숨긴 줄 자체가 없다
+    expect(container.querySelector('[data-v2-edit-zone="hidden"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/끌어|숨겨집니다|꺼내기/);
     expect(container.querySelector('[data-v2-edit-cell="a"]')!.className).toContain('toolbar-wiggle');
     expect(backStackService.push.mock.calls.length - pushedBefore).toBe(1);
   });

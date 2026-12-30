@@ -75,13 +75,20 @@ describe('상단 작업 탭 줄 편집 상태 (2026-12-30)', () => {
     expect(editIds(container, 'main')).toEqual([GEN, 'image-variant-tab', 'quick-gen']);
     expect(editIds(container, 'hidden')).toEqual(['global-preset-tab']);
     expect(container.querySelector('[data-v2-edit-cell="quick-gen"]')!.className).toContain('toolbar-wiggle');
-    expect(container.querySelector('[data-v2-tabs-edit] [data-v2-edit-zone="hidden"]')!.textContent).toContain('숨긴 탭');
+    // 안내 문구는 넣지 않는다(2026-12-30 사용자 결정)
+    expect(container.textContent).not.toMatch(/끌어|숨겨집니다|꺼내기|숨긴 탭/);
     fireEvent.click(container.querySelector('[data-v2-edit-cell="quick-gen"]')!);
     expect(content(container, 'quick-gen').getAttribute('data-active')).toBe('false');
     editing('scene-select');
     expect(editIds(container, 'main')).toEqual([GEN, 'image-variant-tab', 'quick-gen']);
     editing(null);
     expect(container.querySelector('[data-v2-tabs-edit]')).toBeNull();
+  });
+  it('숨긴 탭도 바꾼 순서도 없으면 아래 줄을 열지 않는다(씬 목록을 덮지 않게)', () => {
+    const { container } = render(<TabComponent tabs={tabs} v2Customizable />);
+    editing('scene');
+    expect(container.querySelector('[data-v2-tabs-edit] [data-v2-edit-zone="hidden"]')).toBeNull();
+    expect(container.querySelector('[data-v2-tabs-reset]')).toBeNull();
   });
   it('이미지 그리드·상세 줄 편집 때는 탭 줄이 편집 상태가 되지 않는다(그 화면에 덮여 있다)', () => {
     const { container } = render(<TabComponent tabs={tabs} v2Customizable />);

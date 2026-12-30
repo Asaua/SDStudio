@@ -211,11 +211,7 @@ export const V2BarEditor: React.FC<{
                   {i === 0 ? '평소 줄' : '선택 중 줄'}
                 </button>
               ))
-            ) : (
-              <span className="text-[12px] text-sub truncate">
-                끌어서 순서 바꾸기
-              </span>
-            )}
+            ) : null}
           </div>
           <button
             type="button"
@@ -259,25 +255,17 @@ export const V2BarEditor: React.FC<{
           ))}
         </V2MainRow>
       </div>
-      <div
-        data-v2-edit-group=""
-        data-v2-edit-zone="hidden"
-        data-edge-swipe-ignore=""
-        className="relative z-20 bg-[var(--c-zone)] border-t line-color"
-      >
-        {hidden.length > 0 ? (
-          <>
-            <div className="px-2 pt-1 text-[11px] text-sub">
-              숨긴 버튼 — 끌어서 다시 꺼내기
-            </div>
-            {rows(hidden, true)}
-          </>
-        ) : (
-          <div className="px-2 py-2 text-[11px] text-sub text-center">
-            멀리 끌어다 놓으면 숨겨집니다
-          </div>
-        )}
-      </div>
+      {/* 숨긴 버튼 줄 — 숨긴 것이 있을 때만(안내 문구는 넣지 않는다, 2026-12-30 사용자 결정) */}
+      {hidden.length > 0 && (
+        <div
+          data-v2-edit-group=""
+          data-v2-edit-zone="hidden"
+          data-edge-swipe-ignore=""
+          className="relative z-20 bg-[var(--c-zone)] border-t line-color"
+        >
+          {rows(hidden, true)}
+        </div>
+      )}
       {drag && (
         <V2DragGhost drag={drag}>
           <V2EditCellBody item={drag.item} />
