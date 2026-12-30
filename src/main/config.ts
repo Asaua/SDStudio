@@ -267,7 +267,10 @@ export interface V2BarLayout {
   order: string[]; // 하단 줄+더보기 합친 순서(고정 칸 제외). 앞 mainCount 개가 하단 줄
   hidden?: string[]; // 숨긴 버튼 id(숨긴 순서)
 }
-export type UiMobileV2Bars = Partial<Record<V2BarId, V2BarLayout>>;
+export type UiMobileV2Bars = Partial<Record<V2BarId, V2BarLayout>> & {
+  /** 되돌리기 버튼 바 숨김(모바일 V2, 줄 편집에서 멀리 끌어 숨긴다 — 2026-12-30) */
+  undoHidden?: boolean;
+};
 
 // UI 색 커스터마이징의 "의도"를 저장(파생값이 아닌 원본). 전부 옵셔널=하위호환.
 export interface UiThemeConfig {

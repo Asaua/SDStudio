@@ -143,6 +143,23 @@ const drag = async (c: Element, id: string, to: [number, number], end = 'pointer
 
 describe('V2BarEditor 끌기 (2026-12-30)', () => {
   beforeEach(() => jest.clearAllMocks());
+  it('숨긴 되돌리기 바는 숨긴 줄의 칸 — 끌어 올리면 다시 보인다(줄 배치는 그대로)', async () => {
+    runInAction(() => { appState.uiMobileV2Bars = { undoHidden: true }; });
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    expect(cellIds(container, 'hidden')).toEqual(['undo-redo-bar']);
+    await drag(container, 'undo-redo-bar', [31, 623]);
+    expect(backend.setConfig).toHaveBeenLastCalledWith({ uiMobileV2Bars: {} });
+    expect(cellIds(container, 'main')).toEqual(['a', 'b', 'c', 'd']);
+    expect(container.querySelector('[data-v2-edit-zone="hidden"]')).toBeNull();
+  });
+  it('숨긴 되돌리기 칸을 숨긴 줄 안에 다시 놓으면 아무것도 쓰지 않는다', async () => {
+    runInAction(() => { appState.uiMobileV2Bars = { undoHidden: true }; });
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    await drag(container, 'undo-redo-bar', [100, 670]);
+    expect(backend.setConfig).not.toHaveBeenCalled();
+  });
   it('하단 줄 칸을 더보기 첫 칸에 놓으면 더보기 맨 앞이 올라온다 — 바로 저장', async () => {
     const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
     enterEdit(container);

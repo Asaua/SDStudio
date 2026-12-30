@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 // 모바일 V2 하단 줄 버튼 배치(2026-12-30) — 해석·편집 연산·래퍼 표식·놓을 자리 판정(순수 함수).
-import {
+import { setV2UndoHidden, v2FarFromAll,
   moveV2BarItem, pickV2Drop, readV2Placement, resetV2Bar, resolveV2Bar, v2BarMarkers,
   v2HiddenGuideText, V2_DETAIL_GUIDE_ITEMS, type V2DropZones,
 } from '../v2BarLayout';
@@ -147,3 +147,19 @@ describe('resolveV2Tabs (2026-12-30)', () => {
     expect(v2HiddenTabGuideText('이미지변형')).toBe('「이미지변형」 탭이 숨겨져 있습니다. 씬 목록 더보기 → 편집에서 다시 꺼낼 수 있습니다.');
   });
 });
+
+describe('되돌리기 바 숨김 (2026-12-30 사용자 결정: 하단 줄 버튼처럼 떼고 붙이기)', () => {
+  it('setV2UndoHidden: 켜면 undoHidden true, 끄면 키를 지운다 — 다른 줄 배치는 그대로', () => {
+    const bars = { grid: { order: ['a'] } };
+    expect(setV2UndoHidden(bars, true)).toEqual({ grid: { order: ['a'] }, undoHidden: true });
+    expect(setV2UndoHidden({ ...bars, undoHidden: true }, false)).toEqual({ grid: { order: ['a'] } });
+  });
+  it('v2FarFromAll: 모든 사각형에서 24px 넘게 떨어져야 멀다', () => {
+    const r = { left: 0, top: 100, right: 100, bottom: 136 };
+    expect(v2FarFromAll(50, 80, [r])).toBe(false); // 위로 20px
+    expect(v2FarFromAll(50, 70, [r])).toBe(true); // 위로 30px
+    expect(v2FarFromAll(50, 70, [r, { left: 0, top: 40, right: 100, bottom: 60 }])).toBe(false); // 다른 사각형과 10px
+    expect(v2FarFromAll(50, 70, [])).toBe(true);
+  });
+});
+

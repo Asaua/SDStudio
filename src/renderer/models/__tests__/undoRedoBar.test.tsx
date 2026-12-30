@@ -19,6 +19,8 @@ jest.mock('../AppService', () => {
         curSession: { name: 'p1' } as { name: string } | undefined,
         mobileV2SheetKeyboard: false,
         curMainTab: 'scene',
+        uiMobileV2Bars: {} as Record<string, unknown>,
+        v2BarEditing: null as string | null,
       },
       { curSession: observable.ref },
     ),
@@ -72,6 +74,9 @@ jest.mock('../undoService', () => {
     },
   };
 });
+let mockV2 = false;
+jest.mock('../mobileV2', () => ({ ...jest.requireActual('../mobileV2'), isV2: () => mockV2 }));
+jest.mock('../v2BarStore', () => ({ persistV2Bars: jest.fn(async () => {}) }));
 jest.mock('../KeyboardShortcutService', () => ({
   KeyboardShortcutService: { keyDisplayName: (k: string) => k },
   keyboardShortcutService: {
@@ -127,6 +132,8 @@ beforeEach(() => {
   runInAction(() => {
     (appState as any).curSession = { name: 'p1' };
     (appState as any).mobileV2SheetKeyboard = false;
+    (appState as any).uiMobileV2Bars = {};
+    (appState as any).v2BarEditing = null;
     undoState.canUndo = false;
     undoState.canRedo = false;
     undoState.undoLabel = undefined;
@@ -136,6 +143,7 @@ beforeEach(() => {
   });
   setKeyboardChipVisible(false);
   platformFlags.mobile = false;
+  mockV2 = false;
   try {
     localStorage.removeItem(UNDO_BAR_POS_KEY);
   } catch {}
@@ -785,3 +793,63 @@ describe('설계 E — 수평 위치(기본·기억·clamp·끌기)', () => {
     expect(ev.defaultPrevented).toBe(true);
   });
 });
+
+describe('모바일 V2 줄 편집 중 되돌리기 바 숨기기(2026-12-30 사용자 결정)', () => {
+  const { persistV2Bars } = jest.requireMock('../v2BarStore');
+  beforeEach(() => {
+    persistV2Bars.mockClear();
+    platformFlags.mobile = true;
+    mockV2 = true;
+  });
+  const setup = (editing: string | null) => {
+    runInAction(() => ((appState as any).v2BarEditing = editing));
+    const a = mountAnchor(window.innerHeight - 52, 52, 'bar');
+    render();
+    slotOf(a).getBoundingClientRect = () => rectOf(window.innerHeight - 52, 0, 0, 400);
+    bar()!.getBoundingClientRect = () => rectOf(window.innerHeight - 88, 36, 150, 100);
+  };
+  const y0 = () => window.innerHeight - 70; // 바 가운데 높이
+
+  test('숨겨 두면 모바일 V2 에서 바를 그리지 않는다 — V2 가 아니거나 PC 면 그대로', () => {
+    runInAction(() => ((appState as any).uiMobileV2Bars = { undoHidden: true }));
+    render();
+    expect(bar()).toBeNull();
+    mockV2 = false;
+    act(() => runInAction(() => ((appState as any).uiMobileV2Bars = { undoHidden: true, grid: { order: [] } })));
+    expect(bar()).not.toBeNull();
+  });
+
+  test('편집 중이면 흔들리고, 멀리 끌면 「놓으면 숨김」, 놓으면 숨김 저장 — 가로 위치는 그대로', () => {
+    setup('scene');
+    expect(bar()!.className).toContain('toolbar-wiggle');
+    const before = ratioAttr();
+    pointer(bar()!.querySelector('[data-undo-bar-grip]')!, 'pointerdown', 160, y0());
+    pointer(bar()!, 'pointermove', 100, y0() - 200);
+    expect(document.querySelector('[data-v2-hide-pill]')!.textContent).toBe('놓으면 숨김');
+    pointer(bar()!, 'pointerup', 100, y0() - 200);
+    expect(persistV2Bars).toHaveBeenCalledWith({ undoHidden: true });
+    expect(ratioAttr()).toBe(before);
+    expect(localStorage.getItem(UNDO_BAR_POS_KEY)).toBeNull();
+  });
+
+  test('편집 중이라도 가까이 놓으면 숨기지 않고 가로 위치만 옮긴다', () => {
+    setup('grid');
+    pointer(bar()!.querySelector('[data-undo-bar-grip]')!, 'pointerdown', 160, y0());
+    pointer(bar()!, 'pointermove', 160 - 60, y0() - 10);
+    expect(document.querySelector('[data-v2-hide-pill]')).toBeNull();
+    pointer(bar()!, 'pointerup', 100, y0() - 10);
+    expect(persistV2Bars).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(UNDO_BAR_POS_KEY)!).mobile).toBeLessThan(1);
+  });
+
+  test('편집 중이 아니면 흔들리지 않고, 위로 멀리 끌어도 숨기지 않는다', () => {
+    setup(null);
+    expect(bar()!.className).not.toContain('toolbar-wiggle');
+    pointer(bar()!.querySelector('[data-undo-bar-grip]')!, 'pointerdown', 160, y0());
+    pointer(bar()!, 'pointermove', 160, y0() - 200);
+    expect(document.querySelector('[data-v2-hide-pill]')).toBeNull();
+    pointer(bar()!, 'pointerup', 160, y0() - 200);
+    expect(persistV2Bars).not.toHaveBeenCalled();
+  });
+});
+

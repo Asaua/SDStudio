@@ -89,6 +89,33 @@ export function resetV2Bar(bars: UiMobileV2Bars, id: V2BarId): UiMobileV2Bars {
   return next;
 }
 
+// ── 되돌리기 버튼 바(2026-12-30 사용자 결정: 하단 줄 버튼처럼 떼고 붙이기) ──
+// 줄 편집 중 바를 멀리 끌어 놓으면 숨고, 편집 화면 숨긴 줄의 칸을 끌어 올리면 다시 붙는다. 저장은 uiMobileV2Bars.undoHidden.
+
+/** 편집 화면 숨긴 줄에서 되돌리기 바를 나타내는 칸 id */
+export const V2_UNDO_ITEM_ID = 'undo-redo-bar';
+
+export function setV2UndoHidden(bars: UiMobileV2Bars, hidden: boolean): UiMobileV2Bars {
+  const next = { ...bars };
+  if (hidden) next.undoHidden = true;
+  else delete next.undoHidden;
+  return next;
+}
+
+/** (x, y)가 모든 사각형에서 hideDistancePx 넘게 떨어졌나(= 놓으면 숨김) */
+export function v2FarFromAll(
+  x: number,
+  y: number,
+  rects: readonly V2Rect[],
+  hideDistancePx: number = V2_HIDE_DISTANCE_PX,
+): boolean {
+  return rects.every((r) => {
+    const dx = Math.max(r.left - x, 0, x - r.right);
+    const dy = Math.max(r.top - y, 0, y - r.bottom);
+    return Math.hypot(dx, dy) > hideDistancePx;
+  });
+}
+
 // ── 상단 작업 탭 줄(2026-12-30 사용자 결정: 안 쓰는 탭이 자리만 차지한다) ──
 // 더보기 없이 보이는 탭은 전부 한 줄. 탭 id = 탭의 사용 설명서 표식(guideTarget). 저장은 uiMobileV2Bars.tabs.
 

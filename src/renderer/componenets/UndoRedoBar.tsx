@@ -33,6 +33,9 @@
 // (react-dnd)·모바일 키보드 칩 표시 중(keyboardChipState)·모바일 V2 시트 키보드 중(하단 바도 숨는 때).
 // WebView 함정: 바에 touch-action:none·select-none·contextmenu 억제(롱프레스 메뉴·텍스트 선택 방지), 잡힘 진동 = hapticTick.
 // 되돌리기 로직은 undoService 그대로 — 이 파일은 UI 만.
+// 떼고 붙이기(2026-12-30 사용자 결정, 모바일 V2): 하단 줄 편집 중(appState.v2BarEditing)이면 바도 흔들리고 손가락을 세로로도
+// 따라간다. 편집 화면 묶음([data-v2-edit-group])과 바가 미끄러지는 띠에서 모두 멀리(V2_HIDE_DISTANCE_PX) 놓으면 숨는다
+// (uiMobileV2Bars.undoHidden — 가로 위치는 끌기 전 그대로). 다시 붙이기는 편집 화면 숨긴 줄의 칸(V2BarEditor)이 맡는다.
 import { observer } from 'mobx-react-lite';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type React from 'react';
@@ -49,6 +52,9 @@ import {
   keyboardShortcutService,
 } from '../models/KeyboardShortcutService';
 import { keyboardChipVisible } from '../models/keyboardChipState';
+import { isV2 } from '../models/mobileV2';
+import { setV2UndoHidden, v2FarFromAll } from '../models/v2BarLayout';
+import { persistV2Bars } from '../models/v2BarStore';
 import {
   UNDO_ANCHOR_ATTR,
   UNDO_BAR_HEIGHT_PX,
@@ -422,6 +428,14 @@ type DragState = {
   containerWidth: number;
   barLeft: number;
   barWidth: number;
+  /** 하단 줄 편집 중에 집었다(세로로도 따라가고, 멀리 놓으면 숨긴다) */
+  editing: boolean;
+  /** 집기 전 가로 위치(숨기면 되돌린다) */
+  startRatio: number;
+  /** 바가 좌우로 미끄러지는 띠(집기 전 높이 × 부착 띠 폭) — 여기서 가까우면 숨기지 않는다 */
+  band: { left: number; top: number; right: number; bottom: number };
+  /** 지금 놓으면 숨김 */
+  far: boolean;
 };
 
 const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
@@ -430,19 +444,26 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
   // 프로젝트 스택(있고 미러 아님) 또는 전역 스택 항목 — 프로젝트가 없거나 미러여도 전역 항목은 되돌릴 수 있다(2차 묶음 2)
   const hasTarget =
     (!!session && !sessionService.isMirror(session.name)) || undoService.hasGlobalEntries;
+  const mobile = !!isMobile;
+  // 줄 편집에서 숨겨 둠(모바일 V2 만 — 다시 붙이는 편집 화면이 V2 에만 있다)
+  const undoHidden = mobile && isV2() && !!appState.uiMobileV2Bars?.undoHidden;
+  const editingBars = mobile && appState.v2BarEditing != null;
   const shown =
     hasTarget &&
+    !undoHidden &&
     !suppressed &&
     !dragging &&
     !keyboardChipVisible.get() &&
     !appState.mobileV2SheetKeyboard;
 
   const [pick, setPick] = useState<PickState | null>(null);
-  const mobile = !!isMobile;
   const [ratio, setRatio] = useState(() => loadUndoBarRatio(mobile));
   const ratioRef = useRef(ratio);
   ratioRef.current = ratio;
   const [barDragging, setBarDragging] = useState(false);
+  // 줄 편집 중 끌기: 세로 이동량·「놓으면 숨김」
+  const [dragDy, setDragDy] = useState(0);
+  const [hideOnDrop, setHideOnDrop] = useState(false);
   const dragRef = useRef<DragState | null>(null);
   const suppressClickRef = useRef(false);
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -575,12 +596,26 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
     if (d.timer) clearTimeout(d.timer);
     if (!d.armed) return;
     setBarDragging(false);
+    setDragDy(0);
+    setHideOnDrop(false);
     if (d.byHold) {
       // 꾹 누름 뒤 손을 떼면 오는 click 한 번을 삼킨다(끌기 중 버튼 탭 무시). click 이 안 오면 곧 해제.
       suppressClickRef.current = true;
       setTimeout(() => {
         suppressClickRef.current = false;
       }, 500);
+    }
+    if (commit && d.editing && d.far) {
+      // 숨김 — 가로 위치는 집기 전 그대로
+      ratioRef.current = d.startRatio;
+      setRatio(d.startRatio);
+      void persistV2Bars(setV2UndoHidden(appState.uiMobileV2Bars ?? {}, true));
+      return;
+    }
+    if (!commit && d.editing) {
+      ratioRef.current = d.startRatio;
+      setRatio(d.startRatio);
+      return;
     }
     if (commit && d.moved) saveUndoBarRatio(mobile, ratioRef.current);
   };
@@ -614,6 +649,15 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
       containerWidth: container.width,
       barLeft: br.left,
       barWidth: br.width,
+      editing: editingBars,
+      startRatio: ratioRef.current,
+      band: {
+        left: container.left,
+        top: br.top,
+        right: container.left + container.width,
+        bottom: br.bottom,
+      },
+      far: false,
     };
     dragRef.current = d;
     const arm = (byHold: boolean) => {
@@ -644,6 +688,16 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
         dragRef.current = null;
       }
       return;
+    }
+    const dy = e.clientY - d.startY;
+    if (d.editing) {
+      // 줄 편집 중: 세로로도 따라가고, 편집 화면 묶음·처음 자리에서 모두 멀면 「놓으면 숨김」
+      const groups = [...document.querySelectorAll('[data-v2-edit-group]')].map((el) =>
+        el.getBoundingClientRect(),
+      );
+      d.far = v2FarFromAll(e.clientX, e.clientY, [...groups, d.band]);
+      setDragDy(dy);
+      setHideOnDrop(d.far);
     }
     if (!d.moved && Math.abs(dx) < UNDO_BAR_DRAG_THRESHOLD_PX) return;
     d.moved = true;
@@ -695,6 +749,7 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
     ...colorStyle,
     ...posStyle,
     ...(attached?.hidden ? { visibility: 'hidden' } : null),
+    ...(dragDy ? { transform: `${posStyle?.transform ?? ''} translateY(${dragDy}px)`.trim() } : null),
   };
   // 자리(포털) = 높이 0 띠 안 absolute 바닥 맞춤, 시트·화면 아래 = 화면 고정, 구석 = 자리 안 일반 흐름
   const placeClass =
@@ -720,7 +775,7 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
       aria-label={UNDO_BAR_LABEL}
       className={`titlebar-no-drag h-9 w-max flex items-center px-1 select-none touch-none line-color whitespace-nowrap ${shapeClass} ${UNDO_BAR_TONE_CLASS[tone]}${placeClass}${
         barDragging ? ' cursor-grabbing' : ''
-      }`}
+      }${editingBars && !barDragging ? ' toolbar-wiggle' : ''}`}
       style={style}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={onPointerDown}
@@ -747,6 +802,14 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
       )}
       {button('undo')}
       {button('redo')}
+      {hideOnDrop && (
+        <span
+          data-v2-hide-pill=""
+          className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-[8px] bg-red-500 text-white text-[11px] pointer-events-none"
+        >
+          놓으면 숨김
+        </span>
+      )}
     </div>
   );
   return attached && attached.slot ? createPortal(node, attached.slot) : node;

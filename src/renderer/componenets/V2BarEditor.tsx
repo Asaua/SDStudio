@@ -3,7 +3,13 @@ import { observer } from 'mobx-react-lite';
 import { appState } from '../models/AppService';
 import { backStackService } from '../models/BackStackService';
 import { tierRows } from '../models/mobileV2';
-import { moveV2BarItem, resetV2Bar } from '../models/v2BarLayout';
+import {
+  moveV2BarItem,
+  resetV2Bar,
+  setV2UndoHidden,
+  V2_UNDO_ITEM_ID,
+} from '../models/v2BarLayout';
+import { ActionIcon } from './ActionIcon';
 import { persistV2Bars } from '../models/v2BarStore';
 import {
   resolveV2BarDef,
@@ -85,6 +91,19 @@ export const V2EditCellBody: React.FC<{ item: V2BarItem }> = ({ item }) =>
     </div>
   );
 
+/** 숨긴 되돌리기 버튼 바를 숨긴 줄에서 나타내는 칸 — 끌어 올리면 바가 다시 붙는다(2026-12-30) */
+const UNDO_ITEM: V2BarItem = {
+  id: V2_UNDO_ITEM_ID,
+  kind: 'node',
+  label: '되돌리기', // UNDO_TEXT.undoName 과 같은 말(undoService 를 끌어오지 않으려고 글자로)
+  node: (
+    <span className="flex items-center gap-1">
+      <ActionIcon id="undo" size={15} />
+      <ActionIcon id="redo" size={15} />
+    </span>
+  ),
+};
+
 const HIDE_TINT = 'rgba(239,68,68,0.22)';
 const BACK_TINT = 'rgba(0,0,0,0.25)';
 
@@ -120,10 +139,17 @@ export const V2BarEditor: React.FC<{
   const main = pick(r.main);
   const more = pick(r.more);
   const hidden = pick(r.hidden);
+  // 숨긴 되돌리기 바는 숨긴 줄 끝의 칸
+  if (appState.uiMobileV2Bars.undoHidden) hidden.push(UNDO_ITEM);
   const { drag, startDrag } = useV2EditDrag<V2BarItem>(rootRef, {
     onDrop: (it, drop) => {
       // 놓는 순간의 최신 배치 기준(연달아 옮겨도 앞 결과 위에 쌓이게)
       const saved = appState.uiMobileV2Bars;
+      if (it.id === V2_UNDO_ITEM_ID) {
+        // 숨긴 줄 밖 편집 화면 어디든 놓으면 다시 붙인다(자리는 바가 스스로 — 하단 줄 위)
+        if (drop && drop.zone !== 'hidden') persistV2Bars(setV2UndoHidden(saved, false));
+        return;
+      }
       const now = resolveV2BarDef(def, saved);
       const next = moveV2BarItem(
         now.layout,
