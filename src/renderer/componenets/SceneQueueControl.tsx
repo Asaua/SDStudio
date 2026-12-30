@@ -143,7 +143,8 @@ import {
 } from '../models/uiLayout';
 import { companionAssignedIds } from '../models/companionSlots';
 import ToolbarOverflowMenu from './ToolbarOverflowMenu';
-import { V2MainRow, V2SlotDef, V2TierRows } from './MobileV2Bars';
+import { v2NodeItem, v2SlotItem, type V2BarDef, type V2SlotDef } from './MobileV2Bars';
+import { V2Bar } from './V2Bar';
 import { useV2Slot } from './useV2Slot';
 import { isV2, V2_TOP_PIECE_SLOT_ID, V2_TOP_SLOT_ID } from '../models/mobileV2';
 import {
@@ -1407,12 +1408,7 @@ const QueueControl = observer(
     // 프롬프트조각은 어느 탭에서든 같은 자리에 있어야 하므로, 활성 여부와 무관하게 이미지생성 탭의 목록이 맡는다.
     const v2PieceSlot = useV2Slot(V2_TOP_PIECE_SLOT_ID, v2Layout && type === 'scene');
     const [v2Menu, setV2Menu] = useState<'find' | null>(null);
-    // 더보기 둘째 줄(2계층, 2026-09-24) 펼침 — 선택 모드에 들어가면 접힌다(선택 중 줄로 바뀌므로)
-    const [v2Tier, setV2Tier] = useState(false);
-    const closeV2Tier = useCallback(() => setV2Tier(false), []);
-    useEffect(() => {
-      if (appState.sceneSelectionMode) setV2Tier(false);
-    }, [appState.sceneSelectionMode]);
+    // 더보기 둘째 줄(2계층, 2026-09-24) — (2026-12-30) 더보기 펼침은 V2Bar 가 맡는다(선택 모드로 줄이 바뀌면 접힘)
     // 씬 선택 모드 중 Android 뒤로 가기·PC Esc = 선택 모드 종료(닫기 관문, 2026-10-03 U1·X6 — 예전엔 앱 최소화).
     // 보이는 메인 목록 하나만 등록한다(파생 목록 filterFunc·비활성 탭 제외).
     const sceneSelectBackOn = !!appState.sceneSelectionMode && isActive && !filterFunc;
@@ -3755,15 +3751,6 @@ const QueueControl = observer(
                 icon: <ActionIcon id="import-image" size={17} />,
                 onTap: pickImportImage,
               },
-              {
-                // 둘째 줄(2계층)로 펼친다. 열린 동안은 백드롭이 재탭을 흡수해 접히므로 여기서는 열기만.
-                key: 'more',
-                name: '더보기',
-                icon: <ActionIcon id="more" size={17} />,
-                onTap: () => setV2Tier(true),
-                disabled: moreIds.length === 0,
-                expanded: v2Tier,
-              },
             ];
             // 순서는 메인 줄과 같은 자리에 같은 성격을 둔다(2026-09-21 사용자 결정): 다중 선택↔전체, 내보내기↔내보내기(위로 밀기도 같은 자리),
             // 대량 작업↔선택 작업, 그 뒤에 예약 추가, 맨 끝은 완료.
@@ -3820,38 +3807,48 @@ const QueueControl = observer(
                 disabled: selectedNames.length === 0,
                 onTap: () => void addScenesToQueue(curSession, type, true),
               },
-              {
-                key: 'select-end',
-                name: '완료',
-                icon: <FaCheck size={17} />,
-                tone: 'accent',
-                badge:
-                  selectedNames.length > 0 ? (
-                    <span className="ml-0.5">{selectedNames.length}</span>
-                  ) : undefined,
-                onTap: () => {
-                  appState.sceneSelectionMode = false;
-                  appState.clearSceneSelection();
-                },
-              },
-
             ];
+            // 맨 끝 「완료」는 선택 모드를 빠져나가는 고정 칸(편집으로 옮기지 않는다)
+            const selectEnd: V2SlotDef = {
+              key: 'select-end',
+              name: '완료',
+              icon: <FaCheck size={17} />,
+              tone: 'accent',
+              badge:
+                selectedNames.length > 0 ? (
+                  <span className="ml-0.5">{selectedNames.length}</span>
+                ) : undefined,
+              onTap: () => {
+                appState.sceneSelectionMode = false;
+                appState.clearSceneSelection();
+              },
+            };
+            // 하단 줄 편집(2026-12-30): 기본 순서 = 위 메인 칸 다음 더보기 칸(= 현행). 「더보기」는 V2Bar 가 그리는 고정 칸.
+            const sceneBar: V2BarDef = {
+              id: 'scene',
+              mainCount: 4,
+              items: [
+                ...mainSlots.map(v2SlotItem),
+                ...moreIds.map((id) => v2NodeItem({ id, label: sceneV2Label(id), node: buttonNode(id) })),
+              ],
+              more: { key: 'more', name: '더보기', icon: <ActionIcon id="more" size={17} /> },
+            };
+            const sceneSelectBar: V2BarDef = {
+              id: 'scene-select',
+              mainCount: 4,
+              selecting: true,
+              items: selectSlots.map(v2SlotItem),
+              end: [selectEnd],
+            };
             return (
               <>
                 {/* 메인 줄 래퍼(relative): 더보기 둘째 줄이 bottom-full 로 이 위에 덮어 올라온다 */}
-                <div className="relative flex-none" data-v2-bottom="" data-guide-more-tools={moreIds.join(' ')}>
-                  <V2TierRows
-                    open={v2Tier && !selecting}
-                    onClose={closeV2Tier}
-                    perRow={mainSlots.length}
-                    items={moreIds.map((id) => ({
-                      id,
-                      label: sceneV2Label(id),
-                      node: buttonNode(id),
-                    }))}
-                  />
-                  <V2MainRow slots={selecting ? selectSlots : mainSlots} selecting={selecting} />
-                </div>
+                <V2Bar
+                  bars={[sceneBar, sceneSelectBar]}
+                  active={selecting ? 1 : 0}
+                  wrapperProps={{ 'data-v2-bottom': '' }}
+                  guideMoreTools
+                />
                 <ToolbarOverflowMenu
                   isOpen={v2Menu === 'find'}
                   onClose={() => setV2Menu(null)}
