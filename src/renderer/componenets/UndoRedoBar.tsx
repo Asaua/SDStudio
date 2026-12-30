@@ -775,7 +775,7 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
       aria-label={UNDO_BAR_LABEL}
       className={`titlebar-no-drag h-9 w-max flex items-center px-1 select-none touch-none line-color whitespace-nowrap ${shapeClass} ${UNDO_BAR_TONE_CLASS[tone]}${placeClass}${
         barDragging ? ' cursor-grabbing' : ''
-      }${editingBars && !barDragging ? ' toolbar-wiggle' : ''}`}
+      }${editingBars && !barDragging ? ' undo-bar-wiggle' : ''}`}
       style={style}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={onPointerDown}

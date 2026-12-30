@@ -821,7 +821,7 @@ describe('모바일 V2 줄 편집 중 되돌리기 바 숨기기(2026-12-30 사�
 
   test('편집 중이면 흔들리고, 멀리 끌면 「놓으면 숨김」, 놓으면 숨김 저장 — 가로 위치는 그대로', () => {
     setup('scene');
-    expect(bar()!.className).toContain('toolbar-wiggle');
+    expect(bar()!.className).toContain('undo-bar-wiggle');
     const before = ratioAttr();
     pointer(bar()!.querySelector('[data-undo-bar-grip]')!, 'pointerdown', 160, y0());
     pointer(bar()!, 'pointermove', 100, y0() - 200);
@@ -844,12 +844,21 @@ describe('모바일 V2 줄 편집 중 되돌리기 바 숨기기(2026-12-30 사�
 
   test('편집 중이 아니면 흔들리지 않고, 위로 멀리 끌어도 숨기지 않는다', () => {
     setup(null);
-    expect(bar()!.className).not.toContain('toolbar-wiggle');
+    expect(bar()!.className).not.toContain('undo-bar-wiggle');
     pointer(bar()!.querySelector('[data-undo-bar-grip]')!, 'pointerdown', 160, y0());
     pointer(bar()!, 'pointermove', 160, y0() - 200);
     expect(document.querySelector('[data-v2-hide-pill]')).toBeNull();
     pointer(bar()!, 'pointerup', 160, y0() - 200);
     expect(persistV2Bars).not.toHaveBeenCalled();
   });
+});
+
+test('바 흔들림은 transform 을 쓰지 않는다 — 가로 위치가 transform(translateX)이라 덮어쓰면 화면 밖으로 밀린다(2026-12-30 실기)', () => {
+  const css = require('fs').readFileSync(require('path').join(__dirname, '../../componenets/App.css'), 'utf8') as string;
+  const kf = css.match(/@keyframes undo-bar-wiggle\s*{([\s\S]*?)\n}/);
+  expect(kf).not.toBeNull();
+  expect(kf![1]).toMatch(/rotate:/);
+  expect(kf![1]).not.toMatch(/transform:/);
+  expect(css).toMatch(/\.undo-bar-wiggle\s*{[^}]*animation:\s*undo-bar-wiggle/);
 });
 

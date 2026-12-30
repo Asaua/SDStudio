@@ -1851,6 +1851,24 @@ input[type='number']::-webkit-outer-spin-button {
   animation: toolbar-wiggle 0.22s ease-in-out infinite;
 }
 
+/* 되돌리기 버튼 바 흔들림(모바일 V2 줄 편집 중, 2026-12-30) — 바의 가로 위치가 transform(translateX)이라 transform 대신
+   개별 rotate 속성으로 흔든다(transform 을 덮으면 오른쪽 구석 바가 제 폭만큼 화면 밖으로 밀린다 — 실기 확인). 폭이 넓어 각도는 작게. */
+@keyframes undo-bar-wiggle {
+  0% {
+    rotate: -1.5deg;
+  }
+  50% {
+    rotate: 1.5deg;
+  }
+  100% {
+    rotate: -1.5deg;
+  }
+}
+
+.undo-bar-wiggle {
+  animation: undo-bar-wiggle 0.22s ease-in-out infinite;
+}
+
 /* 가로 스크롤 영역의 얇은 스크롤바 (환경설정 탭 바 등 — 존재를 알리되 방해 안 되게) */
 .thin-hscroll::-webkit-scrollbar {
   height: 5px;
