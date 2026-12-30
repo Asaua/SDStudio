@@ -47,7 +47,8 @@ import {
 } from 'react-icons/fa';
 import { ActionIcon } from './ActionIcon';
 import { isV2, V2_SHEET_PEEK_PX } from '../models/mobileV2';
-import { V2MainRow, V2TierRows, type V2SlotDef, type V2TierItem } from './MobileV2Bars';
+import { v2NodeItem, v2SlotItem, type V2BarDef, type V2SlotDef, type V2TierItem } from './MobileV2Bars';
+import { V2Bar } from './V2Bar';
 import { UndoBarSlot, UNDO_ANCHOR_ATTR } from './UndoBarSlot';
 import { PromptHighlighter } from './SceneEditor';
 import QueueControl from './SceneQueueControl';
@@ -1530,7 +1531,7 @@ const ResultDetailView = observer(
     const [showPrompt, setShowPrompt] = useImageDetailInfoOpen();
     // 모바일 V2(2026-09-26): 넓은 버튼 묶음 대신 이미지 아래 [자세한 정보 손잡이][하단 6칸 줄]. 클래식·PC 마크업은 불변.
     const v2 = isV2('grid');
-    const [v2More, setV2More] = useState(false);
+    // 더보기 펼침은 V2Bar 가 맡는다(2026-12-30 하단 줄 편집)
     // PC 넓은 폭 배치(2026-11-22 개편): 머리줄(씬 이름·n/전체·순위·←→) + 버튼 줄 + [프롬프트 열 | (펼침) 상세 열 | 이미지 영역](2026-11-23). 좁은 폭·V2 는 종전 배치.
     const isWide = useMdViewport();
     const wideLayout = !v2 && isWide;
@@ -1742,7 +1743,6 @@ const ResultDetailView = observer(
             onTap: () => inpaintBtn && runPlugin(inpaintBtn),
             disabled: !inpaintBtn,
           },
-          { key: 'more', guideTarget: 'result-more', name: '더보기', icon: <ActionIcon id="more" />, onTap: () => setV2More((v) => !v), expanded: v2More },
         ]
       : [];
     const detailTier: V2TierItem[] = v2
@@ -1775,8 +1775,9 @@ const ResultDetailView = observer(
               </button>
             ),
           },
-          ...otherBtns.map((b: any, i: number) => ({
-            id: `plugin-${i}`,
+          // 플러그인 칸 id 는 저장되는 계약 — 순번 대신 플러그인 id(없으면 이름)로 고정(2026-12-30 하단 줄 편집)
+          ...otherBtns.map((b: any) => ({
+            id: `plugin:${b.id ?? pluginLabel(b)}`,
             label: pluginLabel(b),
             node: (
               <button data-guide-target={pluginTarget(b)} className={`round-button ${b.className}`} onClick={() => runPlugin(b)} aria-label={pluginLabel(b)}>
@@ -1786,6 +1787,13 @@ const ResultDetailView = observer(
           })),
         ]
       : [];
+    // 하단 줄 편집(2026-12-30): 기본 순서 = 하단 5칸 다음 더보기(= 현행). 「더보기」는 V2Bar 가 그리는 고정 칸.
+    const detailBar: V2BarDef = {
+      id: 'detail',
+      mainCount: 5,
+      items: [...detailSlots.map(v2SlotItem), ...detailTier.map(v2NodeItem)],
+      more: { key: 'more', guideTarget: 'result-more', name: '더보기', icon: <ActionIcon id="more" /> },
+    };
 
     // PC 넓은 폭 열 폭(2026-11-23) — [프롬프트 열(항상, 같은 폭) | 상세 열(펼침에서만) | 이미지 영역(남는 폭)].
     // 이미지는 이미지 영역 × 본문 높이 안에서 비율대로 맞춰(fitFrame 재사용) 영역 가운데에 놓는다.
@@ -2273,10 +2281,11 @@ const ResultDetailView = observer(
                 {renderInfo('all')}
               </div>
             )}
-            <div className="relative flex-none" data-v2-detail-bar="" data-guide-scene={scene.type === 'scene' ? scene.name : undefined}>
-              <V2TierRows open={v2More} onClose={() => setV2More(false)} items={detailTier} perRow={6} />
-              <V2MainRow slots={detailSlots} />
-            </div>
+            <V2Bar
+              bars={[detailBar]}
+              active={0}
+              wrapperProps={{ 'data-v2-detail-bar': '', 'data-guide-scene': scene.type === 'scene' ? scene.name : undefined }}
+            />
           </>
         )}
       </div>
@@ -2334,7 +2343,7 @@ const ResultViewer = forwardRef<ResultVieweRef, ResultViewerProps>(
     const [selectMode, setSelectMode] = useState<boolean>(false);
     // 모바일 V2(2026-09-26): 머리의 액션 버튼 줄 대신 하단 5칸 줄(+더보기 둘째 줄). 클래식·PC 마크업은 불변.
     const v2 = isV2('detail');
-    const [v2More, setV2More] = useState(false);
+    // 더보기 펼침은 V2Bar 가 맡는다(선택 모드로 줄이 바뀌면 접힘, 2026-12-30 하단 줄 편집)
     // PC 머리줄 버튼 이름(환경설정 「버튼 이름 표시」, 기본 켬) — 머리줄이 한 줄에 다 들어갈 때만 보인다. 모바일은 없음.
     const { rowRef: headerNamesRef, mode: headerNameMode } = useButtonNameStage(
       !isMobile && !v2 && appState.uiToolbarButtonNames,
@@ -3252,13 +3261,6 @@ const ResultViewer = forwardRef<ResultVieweRef, ResultViewerProps>(
     // 모바일 V2 하단 줄(2026-09-26 사용자 결정): 평소=선택·삭제·즐겨찾기(일괄 선택)·북마크(+더보기),
     // 선택 중=전체·즐겨찾기 토글·삭제·더보기·완료. 나머지 액션은 더보기 둘째 줄(V2TierRows, 5칸씩).
     const selectedCount = selectedImages.current.size;
-    const moreSlot: V2SlotDef = {
-      key: 'more',
-      name: '더보기',
-      icon: <ActionIcon id="more" />,
-      onTap: () => setV2More((v) => !v),
-      expanded: v2More,
-    };
     const deleteSlot: V2SlotDef = {
       key: 'delete',
       name: '삭제',
@@ -3291,7 +3293,6 @@ const ResultViewer = forwardRef<ResultVieweRef, ResultViewerProps>(
             tone: bookmarkedImageFilename ? 'accent' : 'default',
             onTap: actGoBookmark,
           },
-          moreSlot,
         ]
       : [];
     const gallerySelectSlots: V2SlotDef[] = v2
@@ -3310,10 +3311,10 @@ const ResultViewer = forwardRef<ResultVieweRef, ResultViewerProps>(
             },
           },
           deleteSlot,
-          moreSlot,
-          { key: 'done', name: '완료', icon: <FaCheck />, tone: 'accent', onTap: onClearSelection },
         ]
       : [];
+    // 맨 끝 「완료」는 선택 모드를 빠져나가는 고정 칸(편집으로 옮기지 않는다)
+    const galleryDone: V2SlotDef = { key: 'done', name: '완료', icon: <FaCheck />, tone: 'accent', onTap: onClearSelection };
     const tierItem = (id: string, label: string, className: string, icon: React.ReactNode, onClick: () => void, disabled?: boolean): V2TierItem => ({
       id,
       label,
@@ -3355,6 +3356,22 @@ const ResultViewer = forwardRef<ResultVieweRef, ResultViewerProps>(
           ...(isMainImage ? [tierItem('fav-select', '즐겨찾기 선택', 'back-yellow', <FaStar />, actSelectFavorites)] : []),
         ]
       : [];
+    // 하단 줄 편집(2026-12-30): 기본 순서 = 하단 칸 다음 더보기(= 현행). 「더보기」·「완료」는 V2Bar 가 그리는 고정 칸.
+    const gridMore = { key: 'more', name: '더보기', icon: <ActionIcon id="more" /> };
+    const gridBar: V2BarDef = {
+      id: 'grid',
+      mainCount: 4,
+      items: [...gallerySlots.map(v2SlotItem), ...galleryTier.map(v2NodeItem)],
+      more: gridMore,
+    };
+    const gridSelectBar: V2BarDef = {
+      id: 'grid-select',
+      mainCount: 3,
+      selecting: true,
+      items: [...gallerySelectSlots.map(v2SlotItem), ...gallerySelectTier.map(v2NodeItem)],
+      more: gridMore,
+      end: [galleryDone],
+    };
 
     // 이미지·즐겨찾기·휴지통·인페인트 씬 탭 — 모양 두 벌(순서·이름·동작은 같음).
     // 종전 알약 탭: 모바일 V2 가 그대로 쓴다(2026-11-22 범위 밖).
@@ -3793,15 +3810,7 @@ const ResultViewer = forwardRef<ResultVieweRef, ResultViewerProps>(
           />
         </div>
         {v2 && (
-          <div className="relative flex-none" data-v2-gallery-bar="">
-            <V2TierRows
-              open={v2More}
-              onClose={() => setV2More(false)}
-              items={selectMode ? gallerySelectTier : galleryTier}
-              perRow={5}
-            />
-            <V2MainRow slots={selectMode ? gallerySelectSlots : gallerySlots} selecting={selectMode} />
-          </div>
+          <V2Bar bars={[gridBar, gridSelectBar]} active={selectMode ? 1 : 0} wrapperProps={{ 'data-v2-gallery-bar': '' }} />
         )}
         <div
           className="absolute gap-1 m-2 bottom-0 bg-[var(--c-surface-2)] p-1 right-0 opacity-30 hover:opacity-100 transition-opacity flex"

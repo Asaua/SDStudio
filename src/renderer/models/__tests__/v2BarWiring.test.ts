@@ -10,4 +10,9 @@ describe('하단 줄 V2Bar 연결', () => {
     for (const s of ["id: 'scene'", "id: 'scene-select'", '<V2Bar', 'guideMoreTools', "'data-v2-bottom': ''"]) expect(src).toContain(s);
     for (const s of ['<V2TierRows', '<V2MainRow', 'setV2Tier']) expect(src).not.toContain(s);
   });
+  it('이미지 그리드·상세 보기: grid·grid-select·detail, 플러그인 안정 id, 옛 조합 없음', () => {
+    const src = read('ResultViewer.tsx');
+    for (const s of ["id: 'grid'", "id: 'grid-select'", "id: 'detail'", '`plugin:${', "'data-v2-detail-bar': ''", "'data-v2-gallery-bar': ''", "guideTarget: 'result-more'"]) expect(src).toContain(s);
+    for (const s of ['<V2TierRows', '<V2MainRow', 'setV2More', 'plugin-${i}']) expect(src).not.toContain(s);
+  });
 });
