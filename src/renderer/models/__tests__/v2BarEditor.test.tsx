@@ -88,6 +88,19 @@ describe('V2BarEditor 편집 상태 (2026-12-30)', () => {
     expect(cellIds(container, 'main')).toEqual(['all', 'fav-toggle', 'delete']);
     expect(container.querySelector('[data-v2-edit-switch="1"]')!.getAttribute('aria-pressed')).toBe('true');
   });
+  it('편집 중에는 appState.v2BarEditing 이 편집 중인 줄 id — 상단 탭 줄이 함께 편집 상태가 된다', () => {
+    const { container, unmount } = render(<V2Bar bars={[gridDef(), selectDef()]} active={0} />);
+    expect(appState.v2BarEditing ?? null).toBeNull();
+    enterEdit(container);
+    expect(appState.v2BarEditing).toBe('grid');
+    fireEvent.click(container.querySelector('[data-v2-edit-switch="1"]')!);
+    expect(appState.v2BarEditing).toBe('grid-select');
+    fireEvent.click(container.querySelector('[data-v2-edit-done]')!);
+    expect(appState.v2BarEditing).toBeNull();
+    enterEdit(container);
+    unmount();
+    expect(appState.v2BarEditing).toBeNull();
+  });
   it('더보기가 없는 줄(씬 선택 중 줄)은 더보기 구간 없이 머리줄만', () => {
     const scene: V2BarDef = { id: 'scene', mainCount: 4, items: ['m1', 'm2', 'm3', 'm4'].map((k) => v2SlotItem(slot(k))), more: { key: 'more', name: '더보기', icon: null } };
     const sceneSel: V2BarDef = { id: 'scene-select', mainCount: 4, selecting: true, items: ['s1', 's2', 's3', 's4'].map((k) => v2SlotItem(slot(k))), end: [slot('select-end')] };

@@ -37,7 +37,7 @@ import {
 } from './deleteFlowRules';
 import { deleteProjectRecorded } from './projectDeleteUndo';
 import { PROJECT_RETENTION_DAYS } from './TrashService';
-import type { Config, UiToolbarConfig, UiLayoutSlots, UiMobileV2Bars } from '../../main/config';
+import type { Config, UiToolbarConfig, UiLayoutSlots, UiMobileV2Bars, V2BarId } from '../../main/config';
 import type { GlobalPresetType, IGlobalPresetEntry } from './GlobalPresetService';
 import { SUPPORTED_GLOBAL_PRESET_TYPES } from './GlobalPresetService';
 import { isOutputImageFile, isImportImageMime } from './imageFormats';
@@ -336,6 +336,8 @@ export class AppState {
   // 모바일 V2 하단 줄 버튼 배치(config.uiMobileV2Bars 미러, 2026-12-30). 빈 객체 = 전부 기본 배치.
   // 해석은 v2BarLayout.ts resolveV2Bar, 저장은 v2BarStore.ts persistV2Bars.
   @observable accessor uiMobileV2Bars: UiMobileV2Bars = {};
+  // 지금 편집 상태인 하단 줄 id(설정 아님, 2026-12-30). 씬 목록 줄 편집 중이면 상단 작업 탭 줄도 함께 편집 상태가 된다.
+  @observable accessor v2BarEditing: V2BarId | null = null;
   // 모바일 V2 기본 전환 안내 창 대기(bootstrap 이 세우고 App 이 bootReady 뒤 한 번 띄운다, 2026-09-27).
   @observable accessor mobileV2IntroPending: boolean = false;
 

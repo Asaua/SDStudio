@@ -53,7 +53,7 @@ import {
 import { resolveLayout } from '../models/layoutTemplates';
 import { combinationCount } from '../models/PromptService';
 import type { GenericScene, Scene, Session } from '../models/types';
-import { readV2Placement, V2_DETAIL_GUIDE_ITEMS, v2HiddenGuideText } from '../models/v2BarLayout';
+import { readV2Placement, V2_DETAIL_GUIDE_ITEMS, v2HiddenGuideText, v2HiddenTabGuideText } from '../models/v2BarLayout';
 
 interface HighlightBox {
   left: number;
@@ -838,7 +838,18 @@ const ActiveGuideSpotlight = observer(() => {
           if (meta.fallbackHint) message = meta.fallbackHint;
         }
         if (!targetEl) {
-          message = `현재 화면에서 「${meta.label}」 위치를 찾을 수 없습니다. 해당 탭이나 창을 연 뒤 다시 확인하세요.`;
+          // 상단 작업 탭 줄에서 숨긴 탭(모바일 V2, 2026-12-30) — 탭 줄을 가리키고 다시 꺼내는 길을 알려 준다
+          const hiddenTab = [effectiveTargetId, meta.fallbackTargetId].find(
+            (t) => !!t && !!findVisibleBySelector(`[data-v2-bar="tabs"][data-v2-hidden-ids~="${t}"]`),
+          );
+          if (hiddenTab) {
+            targetEl = findVisibleBySelector('[data-v2-bar="tabs"]');
+            message = v2HiddenTabGuideText(
+              (GUIDE_TARGETS as Record<string, { label: string } | undefined>)[hiddenTab]?.label ?? meta.label,
+            );
+          } else {
+            message = `현재 화면에서 「${meta.label}」 위치를 찾을 수 없습니다. 해당 탭이나 창을 연 뒤 다시 확인하세요.`;
+          }
         }
       }
 

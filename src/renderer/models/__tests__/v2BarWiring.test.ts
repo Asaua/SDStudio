@@ -21,4 +21,10 @@ describe('하단 줄 V2Bar 연결', () => {
     // 상세 보기 열림 판정에 다운로드 버튼을 직접 쓰지 않는다(옮기거나 숨기면 깨짐)
     expect(src).not.toMatch(/findVisibleBySelector\('\[data-guide-target="result-download-button"\]'\)\s*\n?\s*\?\.closest/);
   });
+  it('상단 작업 탭 줄: 메인 TabComponent 만 v2Customizable, 숨긴 탭은 설명서가 숨김으로 안내', () => {
+    expect(read('App.tsx')).toMatch(/<TabComponent[\s\S]{0,160}v2Customizable/);
+    expect(read('SceneEditor.tsx')).not.toContain('v2Customizable');
+    const src = read('GuideSpotlight.tsx');
+    for (const s of ['[data-v2-bar="tabs"][data-v2-hidden-ids~=', 'v2HiddenTabGuideText(']) expect(src).toContain(s);
+  });
 });

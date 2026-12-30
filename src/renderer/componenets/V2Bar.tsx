@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { appState } from '../models/AppService';
 import { v2BarMarkers } from '../models/v2BarLayout';
@@ -63,6 +64,18 @@ export const V2Bar: React.FC<{
   useEffect(() => setMoreOpen(false), [active]);
   const closeMore = useCallback(() => setMoreOpen(false), []);
   const doneEditing = useCallback(() => setEditing(null), []);
+  // 편집 중인 줄을 알린다 — 씬 목록 줄이면 상단 작업 탭 줄(V2TabStrip)도 함께 편집 상태가 된다
+  const editingId = editing === null ? null : (bars[editing] ?? bars[0]).id;
+  useEffect(() => {
+    if (editingId === null) return undefined;
+    runInAction(() => {
+      appState.v2BarEditing = editingId;
+    });
+    return () =>
+      runInAction(() => {
+        if (appState.v2BarEditing === editingId) appState.v2BarEditing = null;
+      });
+  }, [editingId]);
 
   const saved = appState.uiMobileV2Bars;
   const base = resolveV2BarDef(bars[0], saved);

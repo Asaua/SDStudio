@@ -16,6 +16,7 @@ import { FloatView } from './FloatView';
 import { themePortalRoot } from './themePortal';
 import MobilePromptSheet from './MobilePromptSheet';
 import { V2MainRow } from './MobileV2Bars';
+import { V2TabStrip } from './V2TabStrip';
 import {
   isV2,
   V2_SHEET_PEEK_PX,
@@ -200,6 +201,8 @@ interface TabComponentProps {
   mobileTabs?: 'wide' | 'bottom';
   /** 모바일 탭 줄(위 스트립·하단 바)을 잠시 숨김 — 키보드가 떠 편집 중일 때(씬 편집 창 집중 모드, 2026-09-26). PC 불변. */
   mobileTabsHidden?: boolean;
+  /** 모바일 V2 메인 작업 탭 줄만: 순서·숨김 편집(V2TabStrip, 2026-12-30). 탭 id = guideTarget(없으면 label) */
+  v2Customizable?: boolean;
 }
 
 export const TabComponent: React.FC<TabComponentProps> = ({
@@ -209,6 +212,7 @@ export const TabComponent: React.FC<TabComponentProps> = ({
   defaultActiveTab = 0,
   mobileTabs,
   mobileTabsHidden,
+  v2Customizable,
 }) => {
   const [activeTab, setActiveTab] = useState(defaultActiveTab);
   const [toggleViewOpen, setToggleViewOpen] = useState(false);
@@ -278,7 +282,7 @@ export const TabComponent: React.FC<TabComponentProps> = ({
             {lineEnd({ back: () => handleTabClick(prevTab.current < tabs.length ? prevTab.current : 0) })}
           </div>
         )}
-        <div className="flex md:hidden gap-1 w-full items-center">
+        <div className={`flex md:hidden gap-1 w-full items-center${v2 ? ' relative' : ''}`}>
           {v2 && (
             // 씬 탭이 [씬 검색+찾기][프롬프트조각]을 포털로 넣는 자리. 다른 탭에서는 비지만 폭은 그대로라
             // 탭 묶음의 크기와 위치가 변하지 않는다(2026-09-21 사용자 결정).
@@ -297,6 +301,20 @@ export const TabComponent: React.FC<TabComponentProps> = ({
               {toggleViewOpen ? '프롬프트 닫기' : '프롬프트 열기'}
             </button>
           )}
+          {v2 && v2Customizable ? (
+            // 모바일 V2 메인 작업 탭 줄: 저장 순서·숨김, 씬 목록 줄 편집 중 함께 편집(2026-12-30)
+            <V2TabStrip
+              tabs={tabs.map((tab, index) => ({
+                id: tab.guideTarget ?? tab.label,
+                label: tab.label,
+                emoji: tab.emoji,
+                index,
+              }))}
+              activeTab={activeTab}
+              onTab={handleTabClick}
+            />
+          ) : (
+            <>
           {/* 탭이 많아 가로폭을 넘치면 잘리지 않고 스크롤되도록(min-w-0 + overflow-x-auto). */}
           <div
             className={`tab-seg flex gap-1 ml-auto overflow-x-auto no-scrollbar py-0.5 ${
@@ -321,6 +339,8 @@ export const TabComponent: React.FC<TabComponentProps> = ({
               </button>
             ))}
           </div>
+            </>
+          )}
         </div>
       </div>
       <div

@@ -818,6 +818,8 @@ export const App = observer(() => {
           <TabComponent
             key={appState.curSession.name}
             tabs={tabs}
+            // 모바일 V2: 작업 탭 순서·숨김(씬 목록 더보기 → 편집, 2026-12-30)
+            v2Customizable
             toggleView={
               <PreSetEditor
                 key={appState.curSession.name + '2'}
