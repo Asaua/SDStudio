@@ -15,4 +15,10 @@ describe('하단 줄 V2Bar 연결', () => {
     for (const s of ["id: 'grid'", "id: 'grid-select'", "id: 'detail'", '`plugin:${', "'data-v2-detail-bar': ''", "'data-v2-gallery-bar': ''", "guideTarget: 'result-more'"]) expect(src).toContain(s);
     for (const s of ['<V2TierRows', '<V2MainRow', 'setV2More', 'plugin-${i}']) expect(src).not.toContain(s);
   });
+  it('설명서: 상세 보기 열림은 V2 래퍼로, 옮긴·숨긴 버튼 안내', () => {
+    const src = read('GuideSpotlight.tsx');
+    for (const s of ['function findResultDetailHost', "'[data-v2-detail-bar]'", 'readV2Placement(', 'v2HiddenGuideText(', '[data-v2-bar="scene"][data-v2-hidden-ids~=']) expect(src).toContain(s);
+    // 상세 보기 열림 판정에 다운로드 버튼을 직접 쓰지 않는다(옮기거나 숨기면 깨짐)
+    expect(src).not.toMatch(/findVisibleBySelector\('\[data-guide-target="result-download-button"\]'\)\s*\n?\s*\?\.closest/);
+  });
 });

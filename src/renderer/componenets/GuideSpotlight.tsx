@@ -53,6 +53,7 @@ import {
 import { resolveLayout } from '../models/layoutTemplates';
 import { combinationCount } from '../models/PromptService';
 import type { GenericScene, Scene, Session } from '../models/types';
+import { readV2Placement, V2_DETAIL_GUIDE_ITEMS, v2HiddenGuideText } from '../models/v2BarLayout';
 
 interface HighlightBox {
   left: number;
@@ -133,6 +134,15 @@ function findVisibleBySelector(selector: string, root: ParentNode = document): H
   return null;
 }
 
+// 상세 보기(결과 이미지 크게 보기)가 열려 있는가 — V2 는 하단 줄 래퍼(다운로드를 옮기거나 숨겨도 남는다, data-guide-scene 보유),
+// PC·클래식은 종전대로 다운로드 버튼(2026-12-30 하단 줄 편집).
+function findResultDetailHost(): HTMLElement | null {
+  return (
+    findVisibleBySelector('[data-v2-detail-bar]') ??
+    findVisibleBySelector('[data-guide-target="result-download-button"]')
+  );
+}
+
 const promptTargets = new Set<GuideTargetId>([
   'preset-select', 'new-preset', 'preset-upper-prompt', 'prompt-syntax',
   'character-prompt', 'character-reference', 'vibe-editor',
@@ -201,6 +211,13 @@ function guideEntry(
   if (direct || !meta.toolbarId) return null;
   const more = moreFor(meta.toolbarId);
   if (more) return entry(more, `더보기를 열고 ${meta.label} 버튼을 찾으세요.`);
+  // V2 씬 하단 줄 편집에서 숨긴 버튼(2026-12-30) — 더보기 → 편집에서 다시 꺼낼 수 있다고 안내
+  const v2Hidden = find(`[data-v2-bar="scene"][data-v2-hidden-ids~="${meta.toolbarId}"]`);
+  if (v2Hidden) {
+    return selecting
+      ? exitSelection()
+      : entry(find('[data-v2-main-row="main"] [data-v2-slot="more"]', v2Hidden), v2HiddenGuideText(meta.label));
+  }
   if (selecting && find(`[data-v2-bottom][data-guide-more-tools~="${meta.toolbarId}"]`)) return exitSelection();
   if (meta.toolbarArea === 'scene' && !view && ctx.hasSession) return generationTab();
   const shelf = find('[data-guide-project-shelf][aria-expanded="false"]');
@@ -691,8 +708,8 @@ const ActiveGuideSpotlight = observer(() => {
       const editor = findVisibleBySelector('[data-guide-modal="scene-editor"]');
       if (mode === 'walkthrough') {
         const isEdOpen = practiceName != null && editor?.dataset.guideScene === practiceName;
-        const isResOpen = practiceName != null && findVisibleBySelector('[data-guide-target="result-download-button"]')
-          ?.closest<HTMLElement>('[data-guide-scene]')?.dataset.guideScene === practiceName;
+        const isResOpen = practiceName != null &&
+          findResultDetailHost()?.closest<HTMLElement>('[data-guide-scene]')?.dataset.guideScene === practiceName;
         setEditorOpen((prev) => (prev === isEdOpen ? prev : isEdOpen));
         setResultViewerOpen((prev) => (prev === isResOpen ? prev : isResOpen));
       }
@@ -714,7 +731,8 @@ const ActiveGuideSpotlight = observer(() => {
       const resultAction = download || transform;
       const resultStep = resultAction || (mode === 'walkthrough' && effectiveTargetId === 'scene-card-body');
       const gallery = resultStep ? findVisibleBySelector('[data-guide-gallery]') : null;
-      const save = resultStep ? findVisibleBySelector('[data-guide-target="result-download-button"]') : null;
+      const detail = resultStep ? findResultDetailHost() : null;
+      const save = detail ? findVisibleBySelector('[data-guide-target="result-download-button"]') : null;
       let label = meta.label;
 
       const ctx = { hasSession, isMobile, uiToolbar, companionSlots };
@@ -727,7 +745,7 @@ const ActiveGuideSpotlight = observer(() => {
       const sceneName = mode === 'walkthrough' ? practiceName : locatedName;
       const sceneEditor = meta.generationScope === 'card' || meta.generationScope === 'result' ||
         effectiveTargetId === 'gen-count-input' || effectiveTargetId === 'gen-start-button' ? editor : null;
-      const entry = sceneEditor || gallery || save || plan.kind === 'prerequisite' ? null :
+      const entry = sceneEditor || gallery || detail || plan.kind === 'prerequisite' ? null :
         guideEntry(effectiveTargetId, ctx, needsGenerationTab, sceneSelectionMode, !!sceneName);
       const toolbarTarget = meta.toolbarId && findVisibleBySelector(`[data-guide-target="${effectiveTargetId}"]`);
       if (sceneEditor) {
@@ -760,22 +778,30 @@ const ActiveGuideSpotlight = observer(() => {
         if (plan.fallbackTargetId) {
           targetEl = findVisibleBySelector(`[data-guide-target="${plan.fallbackTargetId}"]`);
         }
-      } else if (gallery || save) {
+      } else if (gallery || detail) {
         // 결과 목록 뒤의 씬 카드를 다시 강조하지 않는다. 상세 창은 별도의 FloatView다.
-        const shownScene = save?.closest<HTMLElement>('[data-guide-scene]')?.dataset.guideScene ?? gallery?.dataset.guideGallery;
+        const shownScene = detail?.closest<HTMLElement>('[data-guide-scene]')?.dataset.guideScene ?? gallery?.dataset.guideGallery;
         if (mode === 'walkthrough' && shownScene !== practiceName) {
           message = '다른 씬의 결과 목록을 닫고 연습 씬을 열어 주세요.';
-        } else if (save && transform) {
+        } else if (detail && resultAction) {
+          // 상세 줄 버튼은 하단 줄 편집으로 더보기에 들어가거나 숨겨질 수 있다(2026-12-30) — 래퍼 표식으로 어디 있는지 안다.
+          // 기본 배치·PC 는 종전과 같다(detail 이 다운로드 버튼이면 readV2Placement 는 null).
           targetEl = findVisibleBySelector(`[data-guide-target="${effectiveTargetId}"]`);
           reachedFinal = !!targetEl;
-          if (!targetEl && effectiveTargetId === 'result-variant') {
-            targetEl = findVisibleBySelector('[data-guide-target="result-more"]');
-            message = '상세 보기의 더보기를 여세요.';
+          if (!targetEl) {
+            const where = readV2Placement(detail, V2_DETAIL_GUIDE_ITEMS[effectiveTargetId as keyof typeof V2_DETAIL_GUIDE_ITEMS]);
+            if (where === 'hidden') {
+              message = v2HiddenGuideText(meta.label);
+            } else {
+              if (where === 'more' || effectiveTargetId === 'result-variant') {
+                targetEl = findVisibleBySelector('[data-guide-target="result-more"]');
+                message = '상세 보기의 더보기를 여세요.';
+              }
+              if (!targetEl) message = '이미지생성 탭의 결과 이미지에서 확인하세요.';
+            }
           }
-          if (!targetEl) message = '이미지생성 탭의 결과 이미지에서 확인하세요.';
-        } else if (save) {
+        } else if (detail) {
           targetEl = save;
-          reachedFinal = download;
         } else if (gallery?.dataset.galleryState === 'select') {
           message = '이미지 선택 모드를 끄고 썸네일을 누르세요.';
         } else if (gallery?.dataset.galleryState === 'other') {
