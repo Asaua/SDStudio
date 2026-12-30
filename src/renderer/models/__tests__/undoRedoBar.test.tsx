@@ -832,6 +832,25 @@ describe('모바일 V2 줄 편집 중 되돌리기 바 숨기기(2026-12-30 사�
     expect(localStorage.getItem(UNDO_BAR_POS_KEY)).toBeNull();
   });
 
+  test('편집 중에는 버튼 위를 잡아도 바로 끌리고(꾹 누름 없음), 버튼을 눌러도 되돌리기가 실행되지 않는다 — 다른 편집 칸과 같게', () => {
+    runInAction(() => (undoState.canUndo = true));
+    setup('scene');
+    // 손잡이가 좁고 버튼의 넓힌 터치 영역(touch-hit)이 덮어 실기에서는 대개 버튼이 잡힌다(2026-12-30 실기)
+    pointer(btn('undo')!, 'pointerdown', 170, y0());
+    expect(bar()!.hasAttribute('data-undo-bar-dragging')).toBe(true);
+    pointer(bar()!, 'pointermove', 170, y0() - 200);
+    expect(document.querySelector('[data-v2-hide-pill]')).not.toBeNull();
+    pointer(bar()!, 'pointercancel', 170, y0() - 200);
+    expect(persistV2Bars).not.toHaveBeenCalled();
+    act(() => btn('undo')!.click());
+    expect(undoService.undo).not.toHaveBeenCalled();
+    // 닿자마자 뜨는 설명 말풍선도 편집 중에는 붙이지 않는다(실기에서 잡을 때마다 「되돌릴 작업 없음」이 떴다)
+    // = 버튼이 Tooltip 감싸개 없이 바 바로 아래(평소에는 Tooltip 이 감싼다)
+    expect(btn('undo')!.parentElement!.hasAttribute('data-undo-bar')).toBe(true);
+    act(() => runInAction(() => ((appState as any).v2BarEditing = null)));
+    expect(btn('undo')!.parentElement!.hasAttribute('data-undo-bar')).toBe(false);
+  });
+
   test('편집 중이라도 가까이 놓으면 숨기지 않고 가로 위치만 옮긴다', () => {
     setup('grid');
     pointer(bar()!.querySelector('[data-undo-bar-grip]')!, 'pointerdown', 160, y0());

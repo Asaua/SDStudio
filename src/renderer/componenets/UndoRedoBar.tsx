@@ -34,7 +34,8 @@
 // WebView 함정: 바에 touch-action:none·select-none·contextmenu 억제(롱프레스 메뉴·텍스트 선택 방지), 잡힘 진동 = hapticTick.
 // 되돌리기 로직은 undoService 그대로 — 이 파일은 UI 만.
 // 떼고 붙이기(2026-12-30 사용자 결정, 모바일 V2): 하단 줄 편집 중(appState.v2BarEditing)이면 바도 흔들리고 손가락을 세로로도
-// 따라간다. 편집 화면 묶음([data-v2-edit-group])과 바가 미끄러지는 띠에서 모두 멀리(V2_HIDE_DISTANCE_PX) 놓으면 숨는다
+// 따라간다. 이 동안은 바 어디든 바로 잡히고 버튼은 실행되지 않는다(다른 편집 칸과 같게).
+// 편집 화면 묶음([data-v2-edit-group])과 바가 미끄러지는 띠에서 모두 멀리(V2_HIDE_DISTANCE_PX) 놓으면 숨는다
 // (uiMobileV2Bars.undoHidden — 가로 위치는 끌기 전 그대로). 다시 붙이기는 편집 화면 숨긴 줄의 칸(V2BarEditor)이 맡는다.
 import { observer } from 'mobx-react-lite';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
@@ -670,7 +671,8 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
       setBarDragging(true);
       if (byHold) void hapticTick();
     };
-    if (onGrip) arm(false);
+    // 줄 편집 중에는 바 어디든 바로 잡힌다(다른 편집 칸과 같게 — 좁은 손잡이는 버튼의 넓힌 터치 영역에 덮인다)
+    if (onGrip || d.editing) arm(false);
     else
       d.timer = setTimeout(() => {
         if (dragRef.current === d) arm(true);
@@ -715,8 +717,7 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
       dir === 'undo'
         ? UNDO_TEXT.undoTooltip(undoService.undoLabel, keyHint)
         : UNDO_TEXT.redoTooltip(undoService.redoLabel, keyHint);
-    return (
-      <Tooltip content={tooltip} placement="top">
+    const el = (
         <button
           type="button"
           data-undo-bar-button={dir}
@@ -731,6 +732,13 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
         >
           <ActionIcon id={dir} size={18} />
         </button>
+    );
+    // 줄 편집 중에는 닿자마자 뜨는 설명 말풍선을 붙이지 않는다(잡을 때마다 떴다 — 2026-12-30 실기)
+    return editingBars ? (
+      el
+    ) : (
+      <Tooltip content={tooltip} placement="top">
+        {el}
       </Tooltip>
     );
   };
@@ -783,6 +791,12 @@ const UndoRedoBar = observer(({ suppressed }: { suppressed?: boolean }) => {
       onPointerUp={() => endDrag(true)}
       onPointerCancel={() => endDrag(false)}
       onClickCapture={(e) => {
+        if (editingBars) {
+          // 줄 편집 중에는 되돌리기·다시 실행을 하지 않는다(다른 편집 칸과 같게)
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (!suppressClickRef.current) return;
         suppressClickRef.current = false;
         e.preventDefault();
