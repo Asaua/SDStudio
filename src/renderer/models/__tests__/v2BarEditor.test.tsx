@@ -192,3 +192,40 @@ describe('V2BarEditor 끌기 (2026-12-30)', () => {
     expect(document.querySelector('[data-v2-drag-ghost]')).toBeNull();
   });
 });
+
+// 최종 검토(2026-12-30) 수정 — 실기기에서만 보이는 두 가지
+const ptrId = (el: Element | Window, type: string, x: number, y: number, pointerId: number) =>
+  act(() => {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    Object.defineProperty(ev, 'pointerId', { value: pointerId });
+    el.dispatchEvent(ev);
+  });
+
+describe('V2BarEditor 최종 검토 수정 (2026-12-30)', () => {
+  beforeEach(() => jest.clearAllMocks());
+  it('되돌리기 버튼 바는 편집 화면 윗부분(더보기) 위에 붙는다 — 더보기 칸을 가리지 않게', () => {
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    const top = container.querySelectorAll('[data-v2-edit-group]')[0];
+    expect(top.hasAttribute('data-undo-anchor')).toBe(true);
+    expect([...top.children].some((k) => k.hasAttribute('data-undo-slot'))).toBe(true);
+  });
+  it('끄는 중 다른 손가락은 무시한다 — 그 손가락을 떼도 놓이지 않는다', async () => {
+    const { container } = render(<V2Bar bars={[gridDef()]} active={0} />);
+    enterEdit(container);
+    layoutRects(container);
+    const b = container.querySelector('[data-v2-edit-cell="b"]')!;
+    ptrId(b, 'pointerdown', 10, 10, 1);
+    ptrId(window, 'pointermove', 31, 573, 1);
+    // 두 번째 손가락: 다른 칸을 집으려 하고, 멀리서 움직이고 뗀다
+    ptrId(container.querySelector('[data-v2-edit-cell="c"]')!, 'pointerdown', 50, 50, 2);
+    ptrId(window, 'pointermove', 100, 300, 2);
+    expect(document.querySelector('[data-v2-hide-pill]')).toBeNull();
+    await act(async () => { ptrId(window, 'pointerup', 100, 300, 2); });
+    expect(backend.setConfig).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-v2-drag-ghost]')).not.toBeNull();
+    // 첫 손가락을 떼면 b 가 놓인다
+    await act(async () => { ptrId(window, 'pointerup', 31, 573, 1); });
+    expect(backend.setConfig).toHaveBeenLastCalledWith({ uiMobileV2Bars: { grid: { order: ['a', 'c', 'd', 'e', 'b', 'f'] } } });
+  });
+});

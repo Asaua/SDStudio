@@ -24,6 +24,7 @@ import {
   type V2BarItem,
 } from './MobileV2Bars';
 import { hapticTick } from './haptics';
+import { UndoBarSlot } from './UndoBarSlot';
 
 // 모바일 V2 하단 줄 편집 상태(2026-12-30 사용자 결정) — 더보기 안 「편집」으로 들어온다.
 //  · 위→아래: 머리줄(초기화 · 평소 줄|선택 중 줄 · 완료) / 더보기 / 하단 줄 / 숨긴 줄. 버튼들이 흔들린다.
@@ -183,7 +184,9 @@ export const V2BarEditor: React.FC<{
   const hidden = pick(r.hidden);
   const startDrag = (it: V2BarItem, e: React.PointerEvent<HTMLDivElement>) => {
     const root = rootRef.current;
-    if (!root || (e.button ?? 0) > 0) return;
+    // 끄는 중 다른 손가락의 새 집기는 무시한다(최종 검토 2026-12-30)
+    if (!root || (e.button ?? 0) > 0 || stopDragRef.current) return;
+    const pointerId = e.pointerId;
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -204,7 +207,10 @@ export const V2BarEditor: React.FC<{
       drop: null,
     };
     setDrag(cur);
+    // 집은 손가락의 이벤트만 따른다 — 손바닥·다른 엄지가 닿아도 복제본이 튀거나 엉뚱한 곳에 놓이지 않게
+    const mine = (ev: PointerEvent) => ev.pointerId === pointerId;
     const onMove = (ev: PointerEvent) => {
+      if (!mine(ev)) return;
       cur = {
         ...cur,
         x: ev.clientX,
@@ -219,11 +225,13 @@ export const V2BarEditor: React.FC<{
       window.removeEventListener('pointercancel', onCancel);
       stopDragRef.current = null;
     };
-    const onCancel = () => {
+    const onCancel = (ev: PointerEvent) => {
+      if (!mine(ev)) return;
       stop();
       setDrag(null);
     };
     const onUp = (ev: PointerEvent) => {
+      if (!mine(ev)) return;
       stop();
       setDrag(null);
       const drop = pickV2Drop(ev.clientX, ev.clientY, zones);
@@ -240,7 +248,6 @@ export const V2BarEditor: React.FC<{
       if (JSON.stringify(next) === JSON.stringify(now.layout)) return; // 제자리(탭 등)는 쓰지 않는다
       persistV2Bars({ ...saved, [def.id]: next });
     };
-    stopDragRef.current?.();
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
@@ -288,6 +295,9 @@ export const V2BarEditor: React.FC<{
       />
       <div
         data-v2-edit-group=""
+        // 되돌리기 버튼 바는 편집 화면 윗부분 위로 올라간다 — 더보기 칸을 가리면 칸 대신 되돌리기가 눌린다(최종 검토 2026-12-30).
+        // 자리 = 끝의 UndoBarSlot(펼친 더보기 둘째 줄 V2TierRows 와 같은 방식)
+        data-undo-anchor=""
         data-edge-swipe-ignore=""
         className="absolute left-0 right-0 bottom-full z-20 flex flex-col bg-[var(--c-zone)] border-t line-color shadow-[0_-6px_16px_rgba(0,0,0,0.25)]"
       >
@@ -335,6 +345,7 @@ export const V2BarEditor: React.FC<{
           </button>
         </div>
         {def.more && <div data-v2-edit-zone="more">{rows(more)}</div>}
+        <UndoBarSlot tone="tier" />
       </div>
       <div
         data-v2-edit-group=""
